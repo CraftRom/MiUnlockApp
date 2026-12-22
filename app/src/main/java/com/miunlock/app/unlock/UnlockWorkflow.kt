@@ -7,6 +7,7 @@ import com.miunlock.app.data.LogTag
 import com.miunlock.app.fastboot.CommandNotSentException
 import com.miunlock.app.fastboot.FastbootCodec
 import com.miunlock.app.fastboot.FastbootUsb
+import kotlinx.coroutines.CancellationException
 
 /** Шаги разблокировки, в порядке выполнения. */
 enum class UnlockStep {
@@ -210,6 +211,34 @@ class UnlockWorkflow(
     )
 
     /**
+     * Подпись в одной зоне: nonce и ahaUnlock, при устаревшем nonce — ещё раз.
+     * null — зона не выдала nonce.
+     */
+    private suspend fun signAt(
+        domain: String,
+        product: String,
+        token: String,
+        session: UnlockSession,
+    ): UnlockApiResult? {
+        // nonce одноразовый: device/clear его уже израсходовал, поэтому
+        // перед каждым ahaUnlock берётся новый — иначе гарантированный 10005.
+        var fresh = api.nonce(domain, session.ssecurity, session.cookies)
+        if (!fresh.isOk) {
+            DebugLog.warn(LogTag.API, "nonce на $domain не получен: ${fresh.code} ${fresh.desc}")
+            return null
+        }
+        var attempt = requestAha(domain, product, token, fresh.json.optString("nonce"), session)
+        if (attempt.code == CODE_INVALID_NONCE) {
+            DebugLog.warn(LogTag.API, "ahaUnlock: nonce израсходован, беру новый")
+            fresh = api.nonce(domain, session.ssecurity, session.cookies)
+            if (fresh.isOk) {
+                attempt = requestAha(domain, product, token, fresh.json.optString("nonce"), session)
+            }
+        }
+        return attempt
+    }
+
+    /**
      * @param session авторизованная сессия разблокировки
      * @param device  уже выбранное USB-устройство (разрешение должно быть получено)
      * @param onConfirmClear вызывается перед необратимым шагом; false — отмена
@@ -291,11 +320,11 @@ class UnlockWorkflow(
                     nonce1 = api.nonce(candidate, session.ssecurity, session.cookies)
                     domain = candidate
                     break
-                } catch (error: Throwable) {
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // 401 или домен недоступен — пробуем следующий.
                     lastError = error
-                    // 401 — сервер не принял сессию на этом домене, пробуем следующий.
-                    if (error.message?.contains("401") == true) continue
-                    break
                 }
             }
             if (nonce1 == null) {
@@ -359,21 +388,17 @@ class UnlockWorkflow(
             }
             var aha: UnlockApiResult? = null
             for (candidate in ahaDomains) {
-                // nonce одноразовый: device/clear его уже израсходовал, поэтому
-                // перед каждым ahaUnlock берётся новый — иначе гарантированный 10005.
-                var fresh = api.nonce(candidate, session.ssecurity, session.cookies)
-                if (!fresh.isOk) {
-                    DebugLog.warn(LogTag.API, "nonce на $candidate не получен: ${fresh.code} ${fresh.desc}")
+                val attempt = try {
+                    signAt(candidate, product, token, session)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // Недоступная зона не отменяет остальных и не затирает
+                    // понятный ответ, уже полученный от другой.
+                    DebugLog.warn(LogTag.API, "ahaUnlock на $candidate: ${error.message}")
+                    lastError = error
                     continue
-                }
-                var attempt = requestAha(candidate, product, token, fresh.json.optString("nonce"), session)
-                if (attempt.code == CODE_INVALID_NONCE) {
-                    DebugLog.warn(LogTag.API, "ahaUnlock: nonce израсходован, беру новый")
-                    fresh = api.nonce(candidate, session.ssecurity, session.cookies)
-                    if (fresh.isOk) {
-                        attempt = requestAha(candidate, product, token, fresh.json.optString("nonce"), session)
-                    }
-                }
+                } ?: continue
                 DebugLog.add(
                     LogLevel.INFO, LogTag.API,
                     "ahaUnlock на $candidate: код ${attempt.code} ${attempt.desc}",
@@ -383,7 +408,8 @@ class UnlockWorkflow(
                 if (attempt.isOk || attempt.code !in ZONE_CODES) break
             }
             val result = aha ?: return UnlockOutcome.Failure(
-                UnlockStep.AHA, "не удалось получить nonce ни в одной зоне",
+                UnlockStep.AHA,
+                "не удалось получить nonce ни в одной зоне" + (lastError?.message?.let { " ($it)" } ?: ""),
             )
             if (!result.isOk) {
                 // Тело отказа — единственный источник подробностей. Сервер
@@ -454,6 +480,8 @@ class UnlockWorkflow(
                 },
             )
             return UnlockOutcome.Success(unlock)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Throwable) {
             // Любое исключение внутри шага: сеть, разбор ответа, USB.
             // В журнал — полный стек, на экран — понятная строка.

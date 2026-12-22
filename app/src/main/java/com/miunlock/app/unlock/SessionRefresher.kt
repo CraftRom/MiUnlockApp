@@ -29,6 +29,8 @@ class SessionRefresher(context: Context, private val store: UnlockStore) {
             )
             return session
         }
+        // После перезапуска процесса Python-модуль о прокси ещё не знает.
+        runCatching { auth.setProxy(store.proxy()) }
         val fresh = auth.refresh(session.sid, session.cookies) ?: return session
         val updated = mergeRefreshed(
             session = session,

@@ -166,6 +166,13 @@ class MiLoginActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onDestroy() {
+        // Окно закрыли или пересоздали во время QR: иначе уведомление
+        // «ожидание входа» осталось бы висеть навсегда.
+        if (qrMode) QrLoginService.stop(this)
+        super.onDestroy()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideStatusBars()
@@ -197,9 +204,8 @@ class MiLoginActivity : ComponentActivity() {
                 retryMethod = null
                 status = t("Проверяю Xiaomi Account...", "Checking Xiaomi Account...", "正在验证小米账号...")
                 configureAuthProxy()
-                // В режиме разблокировки сессия заявки неприкосновенна: неудачный
-                // вход сюда не должен выкидывать человека из первого режима.
-                if (mode != MODE_UNLOCK) clearSavedCredentials()
+                // Прежнюю сессию не трогаем до успеха: опечатка в пароле не
+                // должна выкидывать человека из уже рабочего входа.
                 val result = auth.login(
                     account,
                     password,
@@ -248,6 +254,7 @@ class MiLoginActivity : ComponentActivity() {
             return
         }
         retryMethod = null
+        verificationCode = "" // новый код — прежний ввод уже не подойдёт
         codeSent = true
         status = if (method == "PH") {
             t(
@@ -337,14 +344,17 @@ class MiLoginActivity : ComponentActivity() {
                 "регион ${account?.region?.ifBlank { "?" } ?: "?"}",
         )
         val store = (application as MiUnlockApp).container.settingsStore
-        val current = store.current()
-        store.save(current.copy(credentials = Credentials(
-            serviceToken = token,
-            deviceId = deviceId.ifBlank { "wb_" + UUID.randomUUID().toString().replace("-", "") },
-            versionName = current.credentials.versionName,
-            versionCode = current.credentials.versionCode,
-            userId = account?.userId.orEmpty(),
-        )))
+        store.update {
+            copy(
+                credentials = Credentials(
+                    serviceToken = token,
+                    deviceId = deviceId.ifBlank { "wb_" + UUID.randomUUID().toString().replace("-", "") },
+                    versionName = credentials.versionName,
+                    versionCode = credentials.versionCode,
+                    userId = account?.userId.orEmpty(),
+                ),
+            )
+        }
         DebugLog.add("Mi Community session saved")
         password = ""
         Toast.makeText(this, t("Mi Community сессия получена", "Mi Community session obtained", "已获取小米社区会话"), Toast.LENGTH_LONG).show()
@@ -387,12 +397,6 @@ class MiLoginActivity : ComponentActivity() {
         Toast.makeText(this, t("Вход выполнен", "Signed in", "登录成功"), Toast.LENGTH_LONG).show()
         setResult(RESULT_OK)
         finish()
-    }
-
-    private suspend fun clearSavedCredentials() {
-        val store = (application as MiUnlockApp).container.settingsStore
-        val current = store.current()
-        store.save(current.copy(credentials = current.credentials.copy(serviceToken = "", deviceId = "")))
     }
 
     private suspend fun configureAuthProxy(): com.miunlock.app.domain.ProxySettings {
