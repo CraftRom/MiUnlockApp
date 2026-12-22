@@ -69,6 +69,14 @@ class WakeTest {
     }
 
     @Test
+    fun `оновлення й перезавантаження не вважаються зупинкою прошивкою`() {
+        val hour = 60 * minute
+        assertTrue(ExitReason.isExpected(exitMs = 5 * hour, updatedMs = 5 * hour + 3_000, bootedMs = 0))
+        assertTrue(ExitReason.isExpected(exitMs = 5 * hour, updatedMs = 0, bootedMs = 6 * hour))
+        assertEquals(false, ExitReason.isExpected(exitMs = 5 * hour, updatedMs = hour, bootedMs = 2 * hour))
+    }
+
+    @Test
     fun `будильник повертає заплановану подачу`() {
         runBlocking { app.container.settingsStore.markRunning(true) }
         assertEquals(UnlockService.ACTION_WAKE, receive(WakeReceiver.ACTION_WAKE)?.action)

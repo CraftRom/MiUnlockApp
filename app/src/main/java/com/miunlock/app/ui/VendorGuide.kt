@@ -59,7 +59,7 @@ internal class VendorGuide(
             "HyperOS / MIUI",
             listOf(
                 Bilingual("Увімкніть «Автозапуск» для MiUnlockApp.", "Turn on Autostart for MiUnlockApp.", "为 MiUnlockApp 开启“自启动”。"),
-                Bilingual("На сторінці застосунку: Контроль активності → «Без обмежень».", "On the app page: Battery saver → No restrictions.", "在应用详情页：省电策略 → 无限制。"),
+                Bilingual("На сторінці застосунку: Батарея (або «Контроль активності») → «Без обмежень».", "On the app page: Battery saver → No restrictions.", "在应用详情页：省电策略 → 无限制。"),
                 LOCK,
             ),
             listOf(

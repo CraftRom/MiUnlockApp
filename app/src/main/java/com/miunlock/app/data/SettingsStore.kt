@@ -143,7 +143,9 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.armedFor] = epochMs }
     }
 
-    suspend fun setInterruptedAt(epochMs: Long) {
-        context.dataStore.edit { it[Keys.interruptedAt] = epochMs }
+    suspend fun setInterruptedAt(epochMs: Long?) {
+        context.dataStore.edit {
+            if (epochMs == null) it.remove(Keys.interruptedAt) else it[Keys.interruptedAt] = epochMs
+        }
     }
 }

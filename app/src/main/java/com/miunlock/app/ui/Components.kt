@@ -73,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.miunlock.app.R
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.ui.theme.statusColors
@@ -254,7 +256,7 @@ fun BodyText(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-enum class Tone { NEUTRAL, ACTIVE, SUCCESS, WARNING, ERROR }
+enum class Tone { NEUTRAL, WAITING, ACTIVE, SUCCESS, WARNING, ERROR }
 
 /** Стан: колір, значок і текст. Зміну озвучує TalkBack. */
 @Composable
@@ -267,7 +269,7 @@ fun StatusBanner(
     val colors = MaterialTheme.colorScheme
     val (container, onContainer) = when (tone) {
         Tone.NEUTRAL -> colors.surfaceContainerHigh to colors.onSurface
-        Tone.ACTIVE -> colors.primaryContainer to colors.onPrimaryContainer
+        Tone.WAITING, Tone.ACTIVE -> colors.primaryContainer to colors.onPrimaryContainer
         Tone.SUCCESS -> MaterialTheme.statusColors.successContainer to MaterialTheme.statusColors.onSuccessContainer
         Tone.WARNING -> colors.tertiaryContainer to colors.onTertiaryContainer
         Tone.ERROR -> colors.errorContainer to colors.onErrorContainer
@@ -281,6 +283,7 @@ fun StatusBanner(
         Row(Modifier.padding(16.dp)) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 when (tone) {
+                    Tone.WAITING -> Icon(ImageVector.vectorResource(R.drawable.ic_schedule), null)
                     Tone.ACTIVE -> CircularProgressIndicator(
                         Modifier.size(20.dp), color = LocalContentColor.current, strokeWidth = 2.5.dp,
                     )

@@ -9,6 +9,8 @@ import android.os.Build
 import com.miunlock.app.MainActivity
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogTag
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Будильник, який повертає подачу до життя.
@@ -46,7 +48,12 @@ internal object WakeGuard {
         triggers(System.currentTimeMillis(), leftMs).forEachIndexed { index, at ->
             schedule(context, alarms, index, at, exact)
         }
-        DebugLog.add("Будильник подання: ${if (exact) "точний" else "приблизний, система не дозволила точний"}")
+        // Питаємо систему, а не себе: деякі прошивки відкидають будильник мовчки.
+        val next = alarms.nextAlarmClock?.triggerTime?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime() }
+        DebugLog.add(
+            "Будильник подання: ${if (exact) "точний" else "приблизний, система не дозволила точний"}; " +
+                "найближчий у системі: ${next ?: "немає"}",
+        )
         return exact
     }
 

@@ -6,6 +6,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.Process
@@ -124,6 +125,8 @@ class UnlockService : Service() {
                 if (!checkOnly) {
                     if (revived && interrupted) reportInterruption()
                     if (revived) reportMissedWindow()
+                    // Нове очікування починає історію зупинок спочатку.
+                    if (!revived) container.settingsStore.setInterruptedAt(null)
                     container.settingsStore.markRunning(true)
                 }
                 runCycle(checkOnly)
@@ -157,6 +160,12 @@ class UnlockService : Service() {
     /** Записує, що і коли обірвало очікування: без цього причину на чужій прошивці не знайти. */
     private suspend fun reportInterruption() {
         val exit = ExitReason.last(this)
+        if (exit?.expected == true) {
+            // Оновлення чи перезавантаження: прошивка тут ні до чого.
+            container.settingsStore.setInterruptedAt(null)
+            DebugLog.add("очікування відновлено після оновлення або перезавантаження: ${exit.text}")
+            return
+        }
         container.settingsStore.setInterruptedAt(exit?.atMs ?: System.currentTimeMillis())
         DebugLog.warn(LogTag.APP, "очікування відновлено після зупинки: ${exit?.text ?: "причина невідома"}")
     }
@@ -172,7 +181,7 @@ class UnlockService : Service() {
     private fun finishWork(job: Job) {
         if (runJob !== job) return
         runJob = null
-        if (!resultShown) notifications.cancel(STATUS_INDICATOR_NOTIFICATION_ID)
+        notifications.cancel(STATUS_INDICATOR_NOTIFICATION_ID)
         // Итог занимает место статуса только при включённых уведомлениях; иначе
         // «Фоновая задача активна» оставалась бы висеть после завершения.
         stopForeground(
@@ -485,9 +494,18 @@ class UnlockService : Service() {
         }
     }
 
+    private fun notificationTitle(): String {
+        val midnight = waitingFor
+        if (_snapshot.value.phase != RunPhase.WAITING || midnight == null) {
+            return t("Подання заявки", "Unlock application", "申请解锁资格")
+        }
+        val time = midnight.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))
+        return t("Заявка піде $time", "Sending at $time", "将于 $time 提交")
+    }
+
     private fun statusNotification(text: String) = NotificationCompat.Builder(this, STATUS_CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle(if (statusNotificationsEnabled) t("Mi Unlock працює", "Mi Unlock is running", "Mi Unlock 正在运行") else "Mi Unlock")
+        .setContentTitle(if (statusNotificationsEnabled) notificationTitle() else "MiUnlockApp")
         .setContentText(if (statusNotificationsEnabled) notificationMessage(text) else t("Фонове завдання активне", "Background task is active", "后台任务运行中"))
         .setOnlyAlertOnce(true)
         .setOngoing(true)
@@ -515,12 +533,17 @@ class UnlockService : Service() {
 
     private fun updateForeground(text: String) {
         notifications.notify(STATUS_NOTIFICATION_ID, statusNotification(text))
-        if (statusNotificationsEnabled) {
+        if (statusNotificationsEnabled && needsVisibleCopy) {
             notifications.notify(STATUS_INDICATOR_NOTIFICATION_ID, statusIndicatorNotification(text))
         } else {
             notifications.cancel(STATUS_INDICATOR_NOTIFICATION_ID)
         }
     }
+
+    /** Стара MIUI ховає постійні сповіщення зі шторки, тому там потрібна звичайна копія. */
+    private val needsVisibleCopy: Boolean
+        get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+            Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
 
     private fun statusIndicatorNotification(text: String) = NotificationCompat.Builder(this, STATUS_INDICATOR_CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
@@ -528,7 +551,6 @@ class UnlockService : Service() {
         .setContentText(notificationMessage(text))
         .setOnlyAlertOnce(true)
         .setSilent(true)
-        // MIUI filters ongoing notifications from its shade, so this visible copy must stay regular.
         .setAutoCancel(false)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setContentIntent(openAppIntent())
@@ -555,7 +577,6 @@ class UnlockService : Service() {
             if (final && statusNotificationsEnabled) STATUS_NOTIFICATION_ID else RESULT_NOTIFICATION_ID,
             notification,
         )
-        if (final && statusNotificationsEnabled) notifications.notify(STATUS_INDICATOR_NOTIFICATION_ID, notification)
         if (vibrationEnabled) {
             getSystemService(Vibrator::class.java)?.vibrate(
                 VibrationEffect.createWaveform(longArrayOf(0, 90, 70, 180), -1)

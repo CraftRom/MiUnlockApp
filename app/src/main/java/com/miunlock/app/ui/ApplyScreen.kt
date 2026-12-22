@@ -149,8 +149,9 @@ fun ApplyScreen(
         item { ApplyStatus(state) }
         if (signedIn && !backgroundReady) item { BackgroundWarning(onSettings) }
         item { QuotaCard() }
-        if (signedIn) item { AccountCard(state.hasDeviceToken, enabled = !running, onLogin = signIn) }
-        item { TimingCard(state, dispatch, enabled = !running) }
+        if (signedIn) item { AccountCard(state.hasDeviceToken, canChange = !running, onLogin = signIn) }
+        // Під час очікування ці значення вже зафіксовано — змінювати нічого.
+        if (!running) item { TimingCard(state, dispatch) }
         item {
             ExpandableCard(tr("Якщо відповідь — «спробуйте завтра»", "If the answer is “try tomorrow”", "如果提示“请明天再试”")) {
                 RetryLaterText()
@@ -198,6 +199,8 @@ fun ApplyStatus(state: AppState) {
     val needsSignIn = !state.settings.credentials.isValid && snapshot.phase == RunPhase.IDLE
     val tone = when {
         needsSignIn -> Tone.NEUTRAL
+        // Чекати можна добу: годинник замість безкінечного індикатора завантаження.
+        snapshot.phase == RunPhase.WAITING -> Tone.WAITING
         snapshot.phase.isRunning -> Tone.ACTIVE
         snapshot.phase == RunPhase.SUCCESS -> Tone.SUCCESS
         snapshot.phase == RunPhase.ERROR -> if (snapshot.retryLater) Tone.WARNING else Tone.ERROR
@@ -220,6 +223,12 @@ fun ApplyStatus(state: AppState) {
                     "Start in advance: the app waits for the quota and sends the application itself.",
                     "请提前启动：应用会自动等待名额开放并提交申请。",
                 )
+            } else if (snapshot.phase == RunPhase.WAITING && snapshot.message == WAITING_MESSAGE) {
+                tr(
+                    "Екран можна заблокувати: заявка піде сама. Не змахуйте застосунок зі списку останніх.",
+                    "You can lock the screen: the application is sent automatically. Do not swipe the app away from recents.",
+                    "可以锁屏，申请会自动提交。请勿从最近任务中划掉本应用。",
+                )
             } else {
                 localizedMessage(snapshot.message, LocalLanguage.current)
             },
@@ -227,7 +236,7 @@ fun ApplyStatus(state: AppState) {
         )
         snapshot.target?.let {
             Text(
-                tr("Надсилання: ", "Sending at: ", "发送时间：") + it.atZone(ZoneId.systemDefault()).format(TARGET_FORMAT),
+                tr("Надсилання: ", "Sending at: ", "发送时间：") + it.atZone(ZoneId.systemDefault()).format(if (snapshot.phase == RunPhase.WAITING) WAITING_FORMAT else TARGET_FORMAT),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -270,9 +279,9 @@ private fun QuotaCard() {
 }
 
 @Composable
-private fun AccountCard(hasDeviceToken: Boolean, enabled: Boolean, onLogin: () -> Unit) {
+private fun AccountCard(hasDeviceToken: Boolean, canChange: Boolean, onLogin: () -> Unit) {
     SectionCard(tr("Акаунт підключено", "Account connected", "账号已连接"), icon = Icons.Filled.AccountCircle, trailing = {
-        TextButton(onClick = onLogin, enabled = enabled) { Text(tr("Змінити", "Change", "更换")) }
+        if (canChange) TextButton(onClick = onLogin) { Text(tr("Змінити", "Change", "更换")) }
     }) {
         BodyText(
             if (hasDeviceToken) {
@@ -293,7 +302,7 @@ private fun AccountCard(hasDeviceToken: Boolean, enabled: Boolean, onLogin: () -
 }
 
 @Composable
-private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit, enabled: Boolean) {
+private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit) {
     val settings = state.settings
     SectionCard(tr("Момент надсилання", "Send timing", "发送时机")) {
         SwitchRow(
@@ -304,7 +313,6 @@ private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit, enabled: 
                 "发送前实时测量到小米服务器的延迟。",
             ),
             checked = settings.autoDelay,
-            enabled = enabled,
             onChange = { dispatch(if (it) AppIntent.EnableAutoDelay else AppIntent.SetDelay(settings.delayMs)) },
         )
         if (!settings.autoDelay) {
@@ -319,7 +327,6 @@ private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit, enabled: 
                 onValueChange = { dragged = (it / DELAY_STEP).roundToInt() * DELAY_STEP },
                 onValueChangeFinished = { dispatch(AppIntent.SetDelay(dragged.roundToInt())) },
                 valueRange = 0f..SubmitTiming.MAX_ADVANCE_MS.toFloat(),
-                enabled = enabled,
             )
         }
     }
@@ -394,5 +401,9 @@ private fun phaseTitle(phase: RunPhase) = when (phase) {
 }
 
 private const val DELAY_STEP = 10f
+
+/** Звичайне очікування; інший текст (наприклад, «Повторю завтра») показуємо як є. */
+private const val WAITING_MESSAGE = "Чекаю на вікно подання"
+private val WAITING_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM, HH:mm")
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val TARGET_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss.SSS")
