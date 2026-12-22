@@ -192,6 +192,7 @@ private fun SettingsCard(
     SketchCard {
         SectionTitle("02", tr("НАДЕЖНОСТЬ", "RELIABILITY", "后台保活"))
         ToggleRow(tr("Автовосстановление после перезагрузки", "Resume after reboot", "重启后自动恢复等待"), state.settings.autoResume) { dispatch(AppIntent.SetAutoResume(it)) }
+        ToggleRow(tr("Повторять каждый день, пока квота исчерпана", "Retry daily while the quota is full", "名额已满时每天自动重试"), state.settings.repeatDaily) { dispatch(AppIntent.SetRepeatDaily(it)) }
         ToggleRow(tr("Вибрация результата", "Vibrate on result", "出结果时震动提醒"), state.settings.vibration) { dispatch(AppIntent.SetVibration(it)) }
         ToggleRow(tr("Статус и кнопка остановки в уведомлениях", "Status and stop button in notifications", "通知栏显示状态与停止按钮"), state.settings.statusNotifications) { dispatch(AppIntent.SetStatusNotifications(it)) }
         Spacer(Modifier.height(8.dp))

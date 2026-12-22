@@ -1,6 +1,7 @@
 package com.miunlock.app.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -9,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
+import com.miunlock.app.domain.SubmitTiming
 import com.miunlock.app.domain.UserSettings
 import com.miunlock.app.domain.defaultLanguage
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +26,11 @@ class SettingsStore(private val context: Context) {
         val versionName = stringPreferencesKey("version_name")
         val versionCode = intPreferencesKey("version_code")
         val userId = stringPreferencesKey("account_user_id")
-        val delayMs = intPreferencesKey("delay_ms")
+        // Новый ключ: прежние значения `delay_ms` измерены вместе с открытием
+        // соединения и для прогретого завышены в несколько раз.
+        val delayMs = intPreferencesKey("advance_ms")
+        val autoDelay = booleanPreferencesKey("auto_advance")
+        val repeatDaily = booleanPreferencesKey("repeat_daily")
         val proxyType = stringPreferencesKey("proxy_type")
         val proxyHost = stringPreferencesKey("proxy_host")
         val proxyPort = intPreferencesKey("proxy_port")
@@ -42,7 +48,9 @@ class SettingsStore(private val context: Context) {
         val wasRunning = booleanPreferencesKey("was_running")
     }
 
-    val settings: Flow<UserSettings> = context.dataStore.data.map { p ->
+    val settings: Flow<UserSettings> = context.dataStore.data.map(::read)
+
+    private fun read(p: Preferences): UserSettings {
         val proxyType = runCatching { ProxyType.valueOf(p[Keys.proxyType] ?: ProxyType.NONE.name) }
             .getOrDefault(ProxyType.NONE)
         val legacyProxy = ProxySettings(
@@ -52,7 +60,7 @@ class SettingsStore(private val context: Context) {
             username = p[Keys.proxyUsername].orEmpty(),
             password = p[Keys.proxyPassword].orEmpty(),
         )
-        UserSettings(
+        return UserSettings(
             credentials = Credentials(
                 serviceToken = p[Keys.token].orEmpty(),
                 deviceId = p[Keys.deviceId].orEmpty(),
@@ -60,7 +68,9 @@ class SettingsStore(private val context: Context) {
                 versionCode = p[Keys.versionCode] ?: 500411,
                 userId = p[Keys.userId].orEmpty(),
             ),
-            delayMs = (p[Keys.delayMs] ?: 500).coerceIn(0, 10_000),
+            delayMs = (p[Keys.delayMs] ?: SubmitTiming.DEFAULT_ADVANCE_MS).coerceIn(0, SubmitTiming.MAX_ADVANCE_MS),
+            autoDelay = p[Keys.autoDelay] ?: true,
+            repeatDaily = p[Keys.repeatDaily] ?: false,
             proxyType = proxyType,
             httpProxy = ProxySettings(
                 type = ProxyType.HTTP,
@@ -79,14 +89,21 @@ class SettingsStore(private val context: Context) {
 
     suspend fun current() = settings.first()
 
-    suspend fun save(settings: UserSettings) {
+    /**
+     * Меняет настройки одной транзакцией. Раздельные чтение и запись теряли
+     * правки, если между ними успевала пройти другая (быстрый ввод, вход).
+     */
+    suspend fun update(transform: UserSettings.() -> UserSettings) {
         context.dataStore.edit { p ->
+            val settings = read(p).transform()
             p[Keys.token] = settings.credentials.serviceToken.trim()
             p[Keys.deviceId] = settings.credentials.deviceId.trim()
             p[Keys.versionName] = settings.credentials.versionName
             p[Keys.versionCode] = settings.credentials.versionCode
             p[Keys.userId] = settings.credentials.userId
-            p[Keys.delayMs] = settings.delayMs.coerceIn(0, 10_000)
+            p[Keys.delayMs] = settings.delayMs.coerceIn(0, SubmitTiming.MAX_ADVANCE_MS)
+            p[Keys.autoDelay] = settings.autoDelay
+            p[Keys.repeatDaily] = settings.repeatDaily
             p[Keys.proxyType] = settings.proxyType.name
             p[Keys.httpProxyHost] = settings.httpProxy.host.trim()
             p[Keys.httpProxyPort] = settings.httpProxy.port.coerceIn(0, 65535)

@@ -362,13 +362,26 @@ private fun SchedulerCard(state: AppState, dispatch: (AppIntent) -> Unit) {
         SectionTitle("01", tr("ТОЧНЫЙ ЗАПУСК", "PRECISE START", "准时发送"))
         Text(
             tr(
-                "Заявка уйдёт перед 00:00 по Пекину. NTP-синхронизация компенсирует часы устройства.",
-                "The request is sent before midnight in Beijing. NTP synchronization compensates device clock drift.",
-                "申请将在北京时间 00:00 前准时发出，NTP 校时可消除设备时钟偏差。",
+                "Заявка уйдёт так, чтобы дойти до Xiaomi сразу после 00:00 по Пекину. Время сверяется по NTP, опережение измеряется прямо перед отправкой.",
+                "The request is timed to reach Xiaomi right after midnight in Beijing. The clock is checked over NTP and the advance is measured just before sending.",
+                "申请会在北京时间 00:00 刚过时到达小米服务器。时间通过 NTP 校准，提前量在发送前实时测量。",
             ),
         )
         Spacer(Modifier.height(12.dp))
-        Text("${tr("Опережение", "Advance", "提前量")}: ${state.settings.delayMs} ms", fontWeight = FontWeight.Bold)
+        val auto = state.settings.autoDelay
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${tr("Опережение", "Advance", "提前量")}: " +
+                    (if (auto) tr("авто", "auto", "自动") + " · " else "") + "${state.settings.delayMs} ms",
+                modifier = Modifier.weight(1f),
+                fontWeight = FontWeight.Bold,
+            )
+            if (!auto) {
+                TextButton(onClick = { dispatch(AppIntent.EnableAutoDelay) }, enabled = !running) {
+                    Text(tr("ВЕРНУТЬ АВТО", "USE AUTO", "恢复自动"))
+                }
+            }
+        }
         Slider(
             value = state.settings.delayMs.toFloat(),
             onValueChange = { dispatch(AppIntent.SetDelay((it / 50).roundToInt() * 50)) },
@@ -578,6 +591,8 @@ private fun localizedMessage(message: String, language: String): String {
             "Check failed: ${message.removePrefix("Ошибка проверки: ")}"
         message.startsWith("Ошибка прокси: ") ->
             "Proxy error: ${message.removePrefix("Ошибка прокси: ")}"
+        message.startsWith("Повторю завтра. ") ->
+            "Will retry tomorrow. ${localizedMessage(message.removePrefix("Повторю завтра. "), "en")}"
         message.startsWith("До отправки: ") ->
             "Until sending: ${message.removePrefix("До отправки: ")}"
         message.startsWith("Сетевая попытка ") ->
@@ -671,6 +686,8 @@ private fun localizedMessageZh(message: String): String {
             "检查失败：${message.removePrefix("Ошибка проверки: ")}"
         message.startsWith("Ошибка прокси: ") ->
             "代理错误：${message.removePrefix("Ошибка прокси: ")}"
+        message.startsWith("Повторю завтра. ") ->
+            "明天将再次尝试。${localizedMessageZh(message.removePrefix("Повторю завтра. "))}"
         message.startsWith("До отправки: ") ->
             "距发送还有：${message.removePrefix("До отправки: ")}"
         message.startsWith("Сетевая попытка ") ->

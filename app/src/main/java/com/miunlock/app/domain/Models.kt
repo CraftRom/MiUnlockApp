@@ -28,7 +28,11 @@ data class ProxySettings(
 
 data class UserSettings(
     val credentials: Credentials = Credentials(),
-    val delayMs: Int = 500,
+    val delayMs: Int = SubmitTiming.DEFAULT_ADVANCE_MS,
+    /** Опережение считается по RTT прямо перед отправкой; ползунок это отключает. */
+    val autoDelay: Boolean = true,
+    /** Квота исчерпана — ждать следующей полуночи, а не останавливаться. */
+    val repeatDaily: Boolean = false,
     val proxyType: ProxyType = ProxyType.NONE,
     val httpProxy: ProxySettings = ProxySettings(type = ProxyType.HTTP),
     val autoResume: Boolean = false,
@@ -80,6 +84,8 @@ sealed interface AppIntent {
     data class SetToken(val value: String) : AppIntent
     data class SetDeviceId(val value: String) : AppIntent
     data class SetDelay(val value: Int) : AppIntent
+    data object EnableAutoDelay : AppIntent
+    data class SetRepeatDaily(val value: Boolean) : AppIntent
     data class SetProxyType(val value: ProxyType) : AppIntent
     data class SetProxyHost(val value: String) : AppIntent
     data class SetProxyPort(val value: String) : AppIntent

@@ -80,7 +80,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (intent) {
             is AppIntent.SetToken -> drafts.value = drafts.value.copy(token = intent.value)
             is AppIntent.SetDeviceId -> drafts.value = drafts.value.copy(deviceId = intent.value)
-            is AppIntent.SetDelay -> updateSettings { copy(delayMs = intent.value.coerceIn(0, 10_000)) }
+            is AppIntent.SetDelay -> updateSettings { copy(delayMs = intent.value, autoDelay = false) }
+            AppIntent.EnableAutoDelay -> updateSettings { copy(autoDelay = true) }
+            is AppIntent.SetRepeatDaily -> updateSettings { copy(repeatDaily = intent.value) }
             is AppIntent.SetProxyType -> updateSettings { copy(proxyType = intent.value) }.also { proxyStatus.value = "Прокси не проверен" }
             is AppIntent.SetProxyHost -> updateProxy { copy(host = intent.value) }
             is AppIntent.SetProxyPort -> updateProxy { copy(port = intent.value.toIntOrNull() ?: 0) }
@@ -102,13 +104,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun saveCredentials() = viewModelScope.launch {
         val current = state.value
-        val updated = current.settings.copy(
-            credentials = current.settings.credentials.copy(
-                serviceToken = current.draftToken.trim(),
-                deviceId = current.draftDeviceId.trim(),
+        app.container.settingsStore.update {
+            copy(
+                credentials = credentials.copy(
+                    serviceToken = current.draftToken.trim(),
+                    deviceId = current.draftDeviceId.trim(),
+                ),
             )
-        )
-        app.container.settingsStore.save(updated)
+        }
         drafts.value = DraftState()
         snackbar.value = "Данные сохранены локально"
     }
@@ -145,10 +148,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             DebugLog.setAuthDump(AuthDump.forApply(credentials, savedSettings.proxy))
             val check = app.container.api.measureState(credentials, savedSettings.proxy)
-            app.container.settingsStore.save(savedSettings.copy(delayMs = check.recommendedDelayMs))
+            app.container.settingsStore.update { copy(delayMs = check.recommendedDelayMs, autoDelay = true) }
             if (savedSettings.proxy.isEnabled) proxyStatus.value = "Прокси подключён"
             DebugLog.add("RTT: ${check.samplesMs.joinToString(", ")} мс")
-            DebugLog.add("Смещение: ${check.recommendedDelayMs} мс (быстрая половина RTT / 2 + запас)")
+            DebugLog.add("Смещение: ${check.recommendedDelayMs} мс (RTT / 2 минус запас на приход после полуночи)")
 
             // Часы знает только unlock-сервер и только по токену устройства.
             // Нет токена — не гадаем, показываем одно смещение.
@@ -210,11 +213,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val s = state.value
         if (s.draftToken != s.settings.credentials.serviceToken ||
             s.draftDeviceId != s.settings.credentials.deviceId) {
-            app.container.settingsStore.save(
-                s.settings.copy(credentials = s.settings.credentials.copy(
-                    serviceToken = s.draftToken.trim(), deviceId = s.draftDeviceId.trim()
-                ))
-            )
+            app.container.settingsStore.update {
+                copy(
+                    credentials = credentials.copy(
+                        serviceToken = s.draftToken.trim(),
+                        deviceId = s.draftDeviceId.trim(),
+                    ),
+                )
+            }
             drafts.value = DraftState()
         }
     }
@@ -222,10 +228,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateSettings(transform: com.miunlock.app.domain.UserSettings.() -> com.miunlock.app.domain.UserSettings) {
         // База — из хранилища, а не из state: до первой эмиссии там дефолты,
         // и сохранение затёрло бы токен и deviceId.
-        viewModelScope.launch {
-            val current = app.container.settingsStore.current()
-            app.container.settingsStore.save(current.transform())
-        }
+        viewModelScope.launch { app.container.settingsStore.update(transform) }
     }
 
     private fun updateProxy(transform: com.miunlock.app.domain.ProxySettings.() -> com.miunlock.app.domain.ProxySettings) {

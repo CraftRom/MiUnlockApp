@@ -5,8 +5,10 @@ import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.StateResult
+import com.miunlock.app.domain.SubmitTiming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Credentials as OkHttpCredentials
 import okhttp3.OkHttpClient
@@ -17,10 +19,11 @@ import java.time.Instant
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
-import kotlin.math.ceil
-import kotlin.math.sqrt
 
-class XiaomiApi {
+class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
+    private val stateUrl = "$baseUrl/bbs/api/global/user/bl-switch/state"
+    private val applyUrl = "$baseUrl/bbs/api/global/apply/bl-auth"
+
     /**
      * Статус аккаунта в Mi Community.
      *
@@ -39,7 +42,7 @@ class XiaomiApi {
                 "токен ${credentials.serviceToken.length} симв., клиент ${credentials.versionName}/${credentials.versionCode}",
         )
         DebugLog.add("Xiaomi state request через ${routeName(proxy)}")
-        val request = Request.Builder().url(STATE_URL).headers(credentials).get().build()
+        val request = Request.Builder().url(stateUrl).headers(credentials).get().build()
         client(proxy).newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             // Тело — единственное, что объясняет статус: без него приходится
@@ -53,31 +56,58 @@ class XiaomiApi {
         }
     }
 
-    suspend fun warmUp(credentials: Credentials, proxy: ProxySettings = ProxySettings()) = withContext(Dispatchers.IO) {
+    /**
+     * Открывает соединение заранее и измеряет RTT уже по нему.
+     *
+     * Соединение остаётся в общем пуле, и заявка уходит без DNS, TCP и TLS.
+     * @return лучший RTT в мс или null, если сервер не ответил.
+     */
+    suspend fun warmUp(
+        credentials: Credentials,
+        proxy: ProxySettings = ProxySettings(),
+        samples: Int = WARM_SAMPLES,
+        timeoutMs: Long = 2_500,
+    ): Int? = withContext(Dispatchers.IO) {
         DebugLog.add("Прогрев Xiaomi-соединения через ${routeName(proxy)}")
-        runCatching {
-            val request = Request.Builder().url(STATE_URL).headers(credentials).get().build()
-            client(proxy).newCall(request).execute().use { response ->
-                DebugLog.trace(LogTag.API, "прогрев: HTTP ${response.code}")
-            }
+        val rtts = mutableListOf<Int>()
+        // Первый запрос открывает соединение, его время в расчёт не идёт.
+        repeat(samples + 1) { index ->
+            val rtt = runCatching { ping(credentials, proxy, timeoutMs) }
+                .onFailure { DebugLog.warn(LogTag.API, "прогрев: ${it.message}") }
+                .getOrNull() ?: return@withContext rtts.minOrNull()
+            if (index > 0) rtts += rtt
         }
-        Unit
+        DebugLog.add("Прогрев: RTT ${rtts.joinToString(", ")} мс")
+        rtts.minOrNull()
     }
 
-    suspend fun apply(credentials: Credentials, proxy: ProxySettings = ProxySettings()): ApplyResult = withContext(Dispatchers.IO) {
-        DebugLog.add("Отправка заявки Xiaomi через ${routeName(proxy)}")
+    private fun ping(credentials: Credentials, proxy: ProxySettings, timeoutMs: Long): Int {
+        val request = Request.Builder().url(stateUrl).headers(credentials).get().build()
+        val call = client(proxy).newCall(request)
+        call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+        val started = System.nanoTime()
+        // Тело дочитываем до конца: иначе соединение не вернётся в пул.
+        call.execute().use { it.body?.string() }
+        return ((System.nanoTime() - started) / 1_000_000).toInt()
+    }
+
+    /** Готовая к отправке заявка: собирается заранее, чтобы в полночь остался только `execute`. */
+    fun prepareApply(credentials: Credentials, proxy: ProxySettings = ProxySettings()): Call {
         val body = "{\"is_retry\":true}".toRequestBody(JSON)
-        val request = Request.Builder().url(APPLY_URL).headers(credentials).post(body).build()
-        client(proxy).newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            DebugLog.add("Ответ заявки Xiaomi: HTTP ${response.code}, ${raw.length} байт")
-            if (!response.isSuccessful) {
-                DebugLog.error(LogTag.API, "apply HTTP ${response.code}: ${raw.take(400)}")
-                error("HTTP ${response.code}")
-            }
-            DebugLog.trace(LogTag.API, "apply body: ${raw.take(600)}")
-            parseApply(JSONObject(raw))
+        val request = Request.Builder().url(applyUrl).headers(credentials).post(body).build()
+        return client(proxy).newCall(request)
+    }
+
+    /** Отправляет заявку в текущем потоке. До ухода запроса ничего не пишет в журнал. */
+    fun executeApply(call: Call): ApplyResult = call.execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        DebugLog.add("Ответ заявки Xiaomi: HTTP ${response.code}, ${raw.length} байт")
+        if (!response.isSuccessful) {
+            DebugLog.error(LogTag.API, "apply HTTP ${response.code}: ${raw.take(400)}")
+            error("HTTP ${response.code}")
         }
+        DebugLog.trace(LogTag.API, "apply body: ${raw.take(600)}")
+        parseApply(JSONObject(raw))
     }
 
     suspend fun measureState(
@@ -85,33 +115,39 @@ class XiaomiApi {
         proxy: ProxySettings,
     ): ConnectionCheck = withContext(Dispatchers.IO) {
         require(proxy.isValid) { "Укажите корректные адрес и порт прокси" }
-        var lastState: StateResult? = null
-        val samples = buildList {
-            repeat(CHECK_SAMPLES) { index ->
-                val started = android.os.SystemClock.elapsedRealtimeNanos()
-                lastState = checkState(credentials, proxy)
-                val rtt = (android.os.SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
-                add(rtt)
-                DebugLog.add("RTT ${index + 1}/$CHECK_SAMPLES: ${rtt.toInt()} мс")
-            }
-        }
+        // Первый запрос открывает соединение; RTT меряем уже по открытому —
+        // именно по такому уйдёт заявка.
+        val state = checkState(credentials, proxy)
+        val samples = List(CHECK_SAMPLES) { ping(credentials, proxy, timeoutMs = 15_000) }
         ConnectionCheck(
-            state = requireNotNull(lastState),
-            recommendedDelayMs = recommendedDelay(samples),
+            state = state,
+            recommendedDelayMs = SubmitTiming.advanceFor(samples.min()),
             averageRttMs = samples.average().toInt(),
-            samplesMs = samples.map { it.toInt() },
+            samplesMs = samples,
         )
     }
 
     suspend fun checkProxy(proxy: ProxySettings): Boolean = withContext(Dispatchers.IO) {
         require(proxy.isEnabled && proxy.isValid) { "Укажите корректные адрес и порт прокси" }
-        val request = Request.Builder().url(STATE_URL).get().build()
+        val request = Request.Builder().url(stateUrl).get().build()
         client(proxy).newCall(request).execute().use { response -> response.code in 100..599 }
     }
 
     private fun routeName(proxy: ProxySettings) = if (proxy.isEnabled) "${proxy.type.name} proxy" else "без прокси"
 
+    /**
+     * Один клиент на маршрут. Новый клиент на каждый запрос означал бы новый
+     * пул соединений — и прогрев ничего бы не давал.
+     */
+    private var cachedClient: Pair<ProxySettings, OkHttpClient>? = null
+
+    @Synchronized
     private fun client(proxy: ProxySettings): OkHttpClient {
+        cachedClient?.let { (key, client) -> if (key == proxy) return client }
+        return buildClient(proxy).also { cachedClient = proxy to it }
+    }
+
+    private fun buildClient(proxy: ProxySettings): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
@@ -131,15 +167,6 @@ class XiaomiApi {
             }
         }
         return builder.build()
-    }
-
-    private fun recommendedDelay(samples: List<Double>): Int {
-        val fastest = samples.sorted().take((samples.size + 1) / 2)
-        val average = fastest.average()
-        val deviation = if (fastest.size > 1) sqrt(fastest.sumOf { (it - average) * (it - average) } / (fastest.size - 1)) else 0.0
-        // A request reaches Xiaomi roughly halfway through RTT. Use only the fast half of samples
-        // so a one-off slow response cannot push the submission too far ahead of midnight.
-        return (ceil((average / 2 + deviation + SAFETY_MARGIN_MS).coerceIn(MIN_DELAY_MS.toDouble(), MAX_DELAY_MS.toDouble()) / DELAY_STEP_MS) * DELAY_STEP_MS).toInt()
     }
 
     private fun Request.Builder.headers(c: Credentials): Request.Builder = apply {
@@ -225,14 +252,9 @@ class XiaomiApi {
     }
 
     companion object {
-        private const val STATE_URL = "https://sgp-api.buy.mi.com/bbs/api/global/user/bl-switch/state"
-        private const val APPLY_URL = "https://sgp-api.buy.mi.com/bbs/api/global/apply/bl-auth"
         private const val CODE_MAYBE_APPLIED = 100003
         private const val CHECK_SAMPLES = 7
-        private const val MIN_DELAY_MS = 50
-        private const val MAX_DELAY_MS = 3_000
-        private const val DELAY_STEP_MS = 50
-        private const val SAFETY_MARGIN_MS = 50
+        private const val WARM_SAMPLES = 4
         private val JSON = "application/json; charset=utf-8".toMediaType()
     }
 }

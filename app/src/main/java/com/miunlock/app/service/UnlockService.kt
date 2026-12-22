@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.Process
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.app.NotificationCompat
@@ -15,34 +16,37 @@ import com.miunlock.app.MainActivity
 import com.miunlock.app.MiUnlockApp
 import com.miunlock.app.R
 import com.miunlock.app.data.AuthDump
+import com.miunlock.app.data.ClockAnchor
 import com.miunlock.app.data.DebugLog
+import com.miunlock.app.data.LogTag
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.ServiceSnapshot
+import com.miunlock.app.domain.SubmitTiming
 import com.miunlock.app.domain.UserSettings
 import com.miunlock.app.domain.defaultLanguage
 import com.miunlock.app.ui.pickLang
 import com.miunlock.app.unlock.AccountStatus
 import com.miunlock.app.unlock.AccountStatusChecker
 import com.miunlock.app.unlock.UnlockApi
-import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class UnlockService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -78,7 +82,12 @@ class UnlockService : Service() {
     private fun startWork(checkOnly: Boolean = false) {
         resultShown = false
         startForeground(STATUS_NOTIFICATION_ID, statusNotification("Подготовка…"))
-        runJob = scope.launch {
+        val previous = runJob
+        lateinit var job: Job
+        job = scope.launch(start = CoroutineStart.LAZY) {
+            // «Стоп» и сразу «Старт»: прежняя задача ещё завершается. Без ожидания
+            // её finally снял бы wakelock и остановил уже новый запуск.
+            previous?.join()
             try {
                 if (!checkOnly) container.settingsStore.markRunning(true)
                 acquireWakeLock()
@@ -91,16 +100,28 @@ class UnlockService : Service() {
                 publish(RunPhase.ERROR, msg)
                 showResult(false, msg)
             } finally {
-                if (!resultShown) notifications.cancel(STATUS_INDICATOR_NOTIFICATION_ID)
-                releaseWakeLock()
-                if (!checkOnly) withContext(NonCancellable) {
-                    container.settingsStore.markRunning(false)
+                withContext(NonCancellable) {
+                    releaseWakeLock()
+                    if (!checkOnly) container.settingsStore.markRunning(false)
+                    withContext(Dispatchers.Main) { finishWork(job) }
                 }
-                runJob = null
-                stopForeground(STOP_FOREGROUND_DETACH)
-                stopSelf()
             }
         }
+        runJob = job
+        job.start()
+    }
+
+    /** Главный поток: здесь же приходят команды, поэтому гонки с новым запуском нет. */
+    private fun finishWork(job: Job) {
+        if (runJob !== job) return
+        runJob = null
+        if (!resultShown) notifications.cancel(STATUS_INDICATOR_NOTIFICATION_ID)
+        // Итог занимает место статуса только при включённых уведомлениях; иначе
+        // «Фоновая задача активна» оставалась бы висеть после завершения.
+        stopForeground(
+            if (resultShown && statusNotificationsEnabled) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE,
+        )
+        stopSelf()
     }
 
     private suspend fun runCycle(checkOnly: Boolean) {
@@ -113,7 +134,8 @@ class UnlockService : Service() {
         require(settings.credentials.isValid || hasToken) { "Укажите serviceToken и deviceId" }
 
         publish(RunPhase.CHECKING, "Проверяю состояние аккаунта…")
-        val status = accountStatus(settings)
+        // После перезагрузки сеть поднимается не сразу — подаче даём запас терпения.
+        val status = accountStatus(settings, attempts = if (checkOnly) 6 else 30)
         val statusMessage = status.message
         if (checkOnly) {
             publish(if (status.granted) RunPhase.SUCCESS else RunPhase.IDLE, statusMessage)
@@ -131,44 +153,72 @@ class UnlockService : Service() {
             return
         }
 
-        val syncedNow = container.timeSync.synchronizedNow()
-        val monotonicStart = android.os.SystemClock.elapsedRealtimeNanos()
-        val beijing = ZoneId.of("Asia/Shanghai")
-        val localNow = ZonedDateTime.ofInstant(syncedNow, beijing)
-        val nextMidnight = localNow.toLocalDate().plusDays(1).atStartOfDay(beijing).toInstant()
-        val target = nextMidnight.minusMillis(settings.delayMs.toLong())
-        publish(RunPhase.WAITING, "Ожидаю окно подачи", target)
+        var midnight: Instant? = null
+        while (true) {
+            resultShown = false
+            midnight = submitAtMidnight(settings, previous = midnight) ?: return
+        }
+    }
 
-        var warmed = false
-        while (scope.isActive) {
-            val elapsed = (android.os.SystemClock.elapsedRealtimeNanos() - monotonicStart) / 1_000_000_000.0
-            val now = syncedNow.plusNanos((elapsed * 1_000_000_000).toLong())
-            val remainingMs = Duration.between(now, target).toMillis()
-            if (remainingMs <= 0) break
-            if (!warmed && remainingMs <= 10_000) {
-                warmed = true
-                publish(RunPhase.WARMING, "Прогреваю соединение…", target)
-                scope.launch { container.api.warmUp(settings.credentials, settings.proxy) }
+    /**
+     * Одна подача в ближайшую полночь.
+     * @return использованная полночь, если надо повторить завтра; null — работа закончена.
+     */
+    private suspend fun submitAtMidnight(settings: UserSettings, previous: Instant?): Instant? {
+        var clock = container.timeSync.sync()
+        val midnight = SubmitTiming.nextMidnight(clock.now(), previous)
+        publish(RunPhase.WAITING, "Ожидаю окно подачи", midnight)
+
+        // Со вчерашней проверки прошли сутки: сессия и статус могли измениться.
+        if (previous != null) {
+            waitUntil(clock, midnight.minusSeconds(RECHECK_SECONDS), midnight)
+            val status = accountStatus(settings)
+            if (status.granted || !status.canApply) {
+                publish(if (status.granted) RunPhase.SUCCESS else RunPhase.ERROR, status.message)
+                showResult(status.granted, status.message)
+                return null
             }
-            val label = formatCountdown(remainingMs)
-            updateForeground("До отправки: $label")
-            delay(
-                when {
-                    remainingMs > 60_000 -> 10_000
-                    remainingMs > 5_000 -> 1_000
-                    remainingMs > 1_000 -> 50
-                    else -> 1
-                }
-            )
+            publish(RunPhase.WAITING, "Ожидаю окно подачи", midnight)
         }
 
+        // Кварц телефона за часы ожидания уходит на сотни миллисекунд, поэтому
+        // время уточняется ещё раз незадолго до отправки.
+        if (clock.nanosUntil(midnight) > (RESYNC_SECONDS + 15) * NANOS_IN_SECOND) {
+            waitUntil(clock, midnight.minusSeconds(RESYNC_SECONDS), midnight)
+            val resync = scope.async { container.timeSync.sync() }
+            val fresh = withTimeoutOrNull(RESYNC_TIMEOUT_MS) { resync.await() }
+            if (fresh != null && (fresh.synchronized || !clock.synchronized)) clock = fresh
+        }
+
+        val manualAdvance = if (settings.autoDelay) 0L else settings.delayMs.toLong()
+        waitUntil(clock, midnight.minusSeconds(WARM_SECONDS).minusMillis(manualAdvance), midnight)
+        publish(RunPhase.WARMING, "Прогреваю соединение…", midnight)
+        val rtt = container.api.warmUp(settings.credentials, settings.proxy, timeoutMs = 1_200)
+        val advance = when {
+            !settings.autoDelay -> settings.delayMs
+            rtt != null -> SubmitTiming.advanceFor(rtt)
+            else -> SubmitTiming.DEFAULT_ADVANCE_MS
+        }
+        val target = midnight.minusMillis(advance.toLong())
+        DebugLog.add("Опережение: $advance мс (${if (settings.autoDelay) "авто" else "вручную"})")
+        // Всё видимое — заранее: между расчётным моментом и запросом не должно
+        // быть ни уведомлений, ни журнала.
         publish(RunPhase.SENDING, "Отправляю заявку…", target)
-        var result = retryNetwork { container.api.apply(settings.credentials, settings.proxy) }
+
+        var result = try {
+            sendAt(clock, target, settings)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!settings.repeatDaily) throw e
+            DebugLog.error(LogTag.API, "заявка не отправлена: ${e.message}")
+            ApplyResult(CODE_NOT_SENT, "Сетевая ошибка", needsStateCheck = true)
+        }
         if (!result.successful) {
             DebugLog.add("Первичный ответ Xiaomi: ${result.message}. Проверяю фактический статус аккаунта...")
             publish(RunPhase.CHECKING, "Проверяю фактический статус аккаунта…", target)
             delay(1500)
-            runCatching {
+            try {
                 // Одобрение ловится по всем источникам: Xiaomi часто отвечает
                 // «лимит», а разрешение при этом уже выдано.
                 val after = accountStatus(settings)
@@ -188,7 +238,18 @@ class UnlockService : Service() {
                         result = result.copy(message = "Xiaomi не подтвердил заявку. ${after.message}")
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DebugLog.warn(LogTag.API, "контрольная проверка не удалась: ${e.message}")
             }
+        }
+
+        if (!result.successful && settings.repeatDaily && result.code in REPEAT_CODES) {
+            val message = "Повторю завтра. ${result.message}"
+            showResult(false, message, result, final = false)
+            publish(RunPhase.WAITING, message, target, result.serverTime, retryLater = true)
+            return midnight
         }
         val phase = if (result.successful) RunPhase.SUCCESS else RunPhase.ERROR
         // Коды 2 и 3 — «повторите позже»/«лимит»: это не отказ, разрешение
@@ -196,13 +257,69 @@ class UnlockService : Service() {
         val retryLater = !result.successful && result.code in RETRY_LATER_CODES
         publish(phase, result.message, target, result.serverTime, retryLater = retryLater)
         showResult(result.successful, result.message, result)
+        return null
+    }
+
+    /** Ждёт момент по точным часам, обновляя обратный отсчёт не чаще раза в секунду. */
+    private suspend fun waitUntil(clock: ClockAnchor, moment: Instant, midnight: Instant) {
+        while (true) {
+            val leftMs = clock.nanosUntil(moment) / 1_000_000
+            if (leftMs <= 0) return
+            updateForeground("До отправки: ${formatCountdown(clock.nanosUntil(midnight) / 1_000_000)}")
+            delay(minOf(leftMs, if (leftMs > 60_000) 10_000L else 1_000L))
+        }
+    }
+
+    /**
+     * Точная отправка по прогретому соединению.
+     *
+     * Засчитывается первая дошедшая заявка аккаунта, поэтому запрос один;
+     * повтор идёт, только если он не дошёл или сервер ответил ошибкой.
+     */
+    private suspend fun sendAt(clock: ClockAnchor, target: Instant, settings: UserSettings): ApplyResult {
+        val call = container.api.prepareApply(settings.credentials, settings.proxy)
+        delay((clock.nanosUntil(target) / 1_000_000 - FINAL_SPIN_MS).coerceAtLeast(0))
+        return withContext(Dispatchers.IO) {
+            val priority = Process.getThreadPriority(Process.myTid())
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+            try {
+                // Планировщик будит с погрешностью в миллисекунды — конец ждём активно.
+                while (true) {
+                    val left = clock.nanosUntil(target)
+                    if (left <= 0) break
+                    if (left > 5_000_000) Thread.sleep(1)
+                }
+                val lateMicros = -clock.nanosUntil(target) / 1_000
+                var attempt = 1
+                var current = call
+                while (true) {
+                    try {
+                        val result = container.api.executeApply(current)
+                        DebugLog.add("Заявка отправлена с отклонением $lateMicros мкс от расчёта, попытка $attempt")
+                        return@withContext result
+                    } catch (e: Exception) {
+                        if (attempt >= SEND_ATTEMPTS) throw e
+                        DebugLog.warn(LogTag.API, "попытка $attempt не прошла: ${e.message}")
+                        // Квота уходит за секунды: паузы короткие.
+                        // Не delay: поток с поднятым приоритетом должен остаться тем же.
+                        Thread.sleep(150L * attempt)
+                        attempt++
+                        current = call.clone()
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                error("недостижимо")
+            } finally {
+                Process.setThreadPriority(priority)
+            }
+        }
     }
 
     /**
      * Статус аккаунта по приоритету источников: сначала unlock-сервер по
      * сохранённому токену (он же называет часы), затем Mi Community.
      */
-    private suspend fun accountStatus(settings: UserSettings): AccountStatus {
+    private suspend fun accountStatus(settings: UserSettings, attempts: Int = 6): AccountStatus {
         val stored = container.unlockStore.session()
         // Перед запросом обновляем cookies: токен живёт около часа, и с
         // истёкшим сервер отвечает 401.
@@ -225,15 +342,15 @@ class UnlockService : Service() {
             DebugLog.setAuthDump(AuthDump.forUnlock(session, usable, container.unlockStore.proxy()))
         }
         val checker = AccountStatusChecker.create(container.api, UnlockApi(container.unlockStore.proxy()))
-        return retryNetwork {
+        return retryNetwork(attempts) {
             checker.check(settings.credentials, settings.proxy, session, usable)
         }
     }
 
-    private suspend fun <T> retryNetwork(block: suspend () -> T): T {
+    private suspend fun <T> retryNetwork(attempts: Int, block: suspend () -> T): T {
         var attempt = 0
         var last: Throwable? = null
-        while (attempt < 6) {
+        while (attempt < attempts) {
             attempt++
             try {
                 return block()
@@ -241,7 +358,7 @@ class UnlockService : Service() {
                 throw e
             } catch (t: Throwable) {
                 last = t
-                publish(RunPhase.CHECKING, "Сетевая попытка $attempt/6…", attempt = attempt)
+                publish(RunPhase.CHECKING, "Сетевая попытка $attempt/$attempts…", attempt = attempt)
                 delay((attempt * 1_000L).coerceAtMost(5_000L))
             }
         }
@@ -265,6 +382,7 @@ class UnlockService : Service() {
         publish(RunPhase.STOPPED, message)
         runJob?.cancel() ?: scope.launch {
             withContext(NonCancellable) { container.settingsStore.markRunning(false) }
+            notifications.cancel(STATUS_INDICATOR_NOTIFICATION_ID)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -307,8 +425,9 @@ class UnlockService : Service() {
         .addAction(0, t("Остановить", "Stop", "停止"), stopIntent())
         .build()
 
-    private fun showResult(success: Boolean, message: String, result: ApplyResult? = null) {
-        resultShown = true
+    /** @param final false — работа продолжается завтра, статусное уведомление не трогаем. */
+    private fun showResult(success: Boolean, message: String, result: ApplyResult? = null, final: Boolean = true) {
+        resultShown = final
         val server = result?.serverTime?.atZone(ZoneId.of("Asia/Shanghai"))
             ?.format(DateTimeFormatter.ofPattern("HH:mm:ss"))
         val detail = if (server == null) notificationMessage(message) else "${notificationMessage(message)} · ${t("сервер", "server", "服务器时间")}: $server GMT+8"
@@ -322,10 +441,10 @@ class UnlockService : Service() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         notifications.notify(
-            if (statusNotificationsEnabled) STATUS_NOTIFICATION_ID else RESULT_NOTIFICATION_ID,
+            if (final && statusNotificationsEnabled) STATUS_NOTIFICATION_ID else RESULT_NOTIFICATION_ID,
             notification,
         )
-        if (statusNotificationsEnabled) notifications.notify(STATUS_INDICATOR_NOTIFICATION_ID, notification)
+        if (final && statusNotificationsEnabled) notifications.notify(STATUS_INDICATOR_NOTIFICATION_ID, notification)
         if (vibrationEnabled) {
             getSystemService(Vibrator::class.java)?.vibrate(
                 VibrationEffect.createWaveform(longArrayOf(0, 90, 70, 180), -1)
@@ -372,6 +491,8 @@ class UnlockService : Service() {
                 "Check failed: ${message.removePrefix("Ошибка проверки: ")}"
             message.startsWith("Ошибка прокси: ") ->
                 "Proxy error: ${message.removePrefix("Ошибка прокси: ")}"
+            message.startsWith("Повторю завтра. ") ->
+                "Will retry tomorrow. ${notificationMessage(message.removePrefix("Повторю завтра. "))}"
             message.startsWith("До отправки: ") ->
                 "Until sending: ${message.removePrefix("До отправки: ")}"
             message.startsWith("Сетевая попытка ") ->
@@ -449,6 +570,8 @@ class UnlockService : Service() {
                 "检查失败：${message.removePrefix("Ошибка проверки: ")}"
             message.startsWith("Ошибка прокси: ") ->
                 "代理错误：${message.removePrefix("Ошибка прокси: ")}"
+            message.startsWith("Повторю завтра. ") ->
+                "明天将再次尝试。${notificationMessageZh(message.removePrefix("Повторю завтра. "))}"
             message.startsWith("До отправки: ") ->
                 "距发送还有：${message.removePrefix("До отправки: ")}"
             message.startsWith("Сетевая попытка ") ->
@@ -537,6 +660,20 @@ class UnlockService : Service() {
 
         /** Ответы Xiaomi «повторите позже»: не отказ, разрешение могло быть выдано. */
         private val RETRY_LATER_CODES = setOf(2, 3)
+
+        /** Заявка не ушла из-за сети; ответов с таким кодом у Xiaomi нет. */
+        private const val CODE_NOT_SENT = -2
+
+        /** Завтра есть смысл: лимит, непонятный ответ или сбой сети. Блокировка аккаунта (2) — нет. */
+        private val REPEAT_CODES = setOf(3, 6, 7, CODE_NOT_SENT)
+
+        private const val NANOS_IN_SECOND = 1_000_000_000L
+        private const val RECHECK_SECONDS = 300L
+        private const val RESYNC_SECONDS = 60L
+        private const val RESYNC_TIMEOUT_MS = 20_000L
+        private const val WARM_SECONDS = 9L
+        private const val FINAL_SPIN_MS = 40L
+        private const val SEND_ATTEMPTS = 6
 
         private val _snapshot = MutableStateFlow(ServiceSnapshot())
         val snapshot = _snapshot.asStateFlow()
