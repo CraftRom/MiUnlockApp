@@ -54,13 +54,13 @@ class TimeSync {
         val elapsed = SystemClock.elapsedRealtimeNanos()
         val offset = pickOffset(samples)
         if (offset == null) {
-            DebugLog.warn(LogTag.API, "NTP недоступен — использую часы телефона, точность не гарантирована")
+            DebugLog.warn(LogTag.API, "NTP недоступний — використовую годинник телефона, точність не гарантовано")
             return@withContext ClockAnchor(Instant.now().toEpochNanos(), elapsed, synchronized = false)
         }
         val anchor = ClockAnchor(elapsed + offset, elapsed, synchronized = true)
         DebugLog.add(
-            "NTP: ответили ${samples.size}/${SERVERS.size}, лучший RTT " +
-                "${samples.minOf { it.rttNanos } / 1_000_000} мс, часы телефона расходятся на " +
+            "NTP: відповіли ${samples.size}/${SERVERS.size}, найкращий RTT " +
+                "${samples.minOf { it.rttNanos } / 1_000_000} мс, годинник телефона розходиться на " +
                 "${(Instant.now().toEpochNanos() - anchor.nowNanos()) / 1_000_000} мс",
         )
         anchor
@@ -79,7 +79,7 @@ class TimeSync {
             val reply = DatagramPacket(packet, packet.size)
             socket.receive(reply)
             val received = SystemClock.elapsedRealtimeNanos()
-            require(reply.length >= PACKET_SIZE) { "короткий ответ: ${reply.length} байт" }
+            require(reply.length >= PACKET_SIZE) { "коротка відповідь: ${reply.length} байт" }
             return parseNtp(packet, sent, received)
         }
     }
@@ -104,8 +104,8 @@ class TimeSync {
             val mode = packet[0].toInt() and 0x07
             val leap = (packet[0].toInt() shr 6) and 0x03
             val stratum = packet[1].toInt() and 0xff
-            require(mode == 4 || mode == 5) { "не ответ сервера (mode=$mode)" }
-            require(leap != 3 && stratum in 1..15) { "сервер не синхронизирован (stratum=$stratum)" }
+            require(mode == 4 || mode == 5) { "не відповідь сервера (mode=$mode)" }
+            require(leap != 3 && stratum in 1..15) { "сервер не синхронізовано (stratum=$stratum)" }
             val serverReceived = timestamp(packet, 32)
             val serverSent = timestamp(packet, 40)
             val rtt = ((receivedElapsed - sentElapsed) - (serverSent - serverReceived)).coerceAtLeast(0)
@@ -126,7 +126,7 @@ class TimeSync {
 
         private fun timestamp(bytes: ByteArray, at: Int): Long {
             val seconds = unsignedInt(bytes, at)
-            require(seconds > 0) { "пустая отметка времени" }
+            require(seconds > 0) { "порожня позначка часу" }
             val fraction = unsignedInt(bytes, at + 4)
             return (seconds - NTP_TO_UNIX_SECONDS) * 1_000_000_000L + ((fraction * 1_000_000_000L) ushr 32)
         }

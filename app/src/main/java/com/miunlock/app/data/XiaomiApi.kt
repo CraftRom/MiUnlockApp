@@ -37,9 +37,9 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
     ): StateResult = withContext(Dispatchers.IO) {
         // Отпечаток сессии: по нему видно, ТОЙ ЛИ учёткой спросили статус.
         DebugLog.add(
-            "state сессия: deviceId …${credentials.deviceId.takeLast(6)}, " +
+            "state сесія: deviceId …${credentials.deviceId.takeLast(6)}, " +
                 "uid ${credentials.userId.ifBlank { "?" }}, " +
-                "токен ${credentials.serviceToken.length} симв., клиент ${credentials.versionName}/${credentials.versionCode}",
+                "токен ${credentials.serviceToken.length} симв., клієнт ${credentials.versionName}/${credentials.versionCode}",
         )
         DebugLog.add("Xiaomi state request через ${routeName(proxy)}")
         val request = Request.Builder().url(stateUrl).headers(credentials).get().build()
@@ -68,16 +68,16 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         samples: Int = WARM_SAMPLES,
         timeoutMs: Long = 2_500,
     ): Int? = withContext(Dispatchers.IO) {
-        DebugLog.add("Прогрев Xiaomi-соединения через ${routeName(proxy)}")
+        DebugLog.add("Прогрів з’єднання Xiaomi через ${routeName(proxy)}")
         val rtts = mutableListOf<Int>()
         // Первый запрос открывает соединение, его время в расчёт не идёт.
         repeat(samples + 1) { index ->
             val rtt = runCatching { ping(credentials, proxy, timeoutMs) }
-                .onFailure { DebugLog.warn(LogTag.API, "прогрев: ${it.message}") }
+                .onFailure { DebugLog.warn(LogTag.API, "прогрів: ${it.message}") }
                 .getOrNull() ?: return@withContext rtts.minOrNull()
             if (index > 0) rtts += rtt
         }
-        DebugLog.add("Прогрев: RTT ${rtts.joinToString(", ")} мс")
+        DebugLog.add("Прогрів: RTT ${rtts.joinToString(", ")} мс")
         rtts.minOrNull()
     }
 
@@ -101,7 +101,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
     /** Отправляет заявку в текущем потоке. До ухода запроса ничего не пишет в журнал. */
     fun executeApply(call: Call): ApplyResult = call.execute().use { response ->
         val raw = response.body?.string().orEmpty()
-        DebugLog.add("Ответ заявки Xiaomi: HTTP ${response.code}, ${raw.length} байт")
+        DebugLog.add("Відповідь на заявку Xiaomi: HTTP ${response.code}, ${raw.length} байт")
         if (!response.isSuccessful) {
             DebugLog.error(LogTag.API, "apply HTTP ${response.code}: ${raw.take(400)}")
             error("HTTP ${response.code}")
@@ -114,7 +114,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         credentials: Credentials,
         proxy: ProxySettings,
     ): ConnectionCheck = withContext(Dispatchers.IO) {
-        require(proxy.isValid) { "Укажите корректные адрес и порт прокси" }
+        require(proxy.isValid) { "Вкажіть правильні адресу й порт проксі" }
         // Первый запрос открывает соединение; RTT меряем уже по открытому —
         // именно по такому уйдёт заявка.
         val state = checkState(credentials, proxy)
@@ -128,12 +128,12 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
     }
 
     suspend fun checkProxy(proxy: ProxySettings): Boolean = withContext(Dispatchers.IO) {
-        require(proxy.isEnabled && proxy.isValid) { "Укажите корректные адрес и порт прокси" }
+        require(proxy.isEnabled && proxy.isValid) { "Вкажіть правильні адресу й порт проксі" }
         val request = Request.Builder().url(stateUrl).get().build()
         client(proxy).newCall(request).execute().use { response -> response.code in 100..599 }
     }
 
-    private fun routeName(proxy: ProxySettings) = if (proxy.isEnabled) "${proxy.type.name} proxy" else "без прокси"
+    private fun routeName(proxy: ProxySettings) = if (proxy.isEnabled) "${proxy.type.name} proxy" else "без проксі"
 
     /**
      * Один клиент на маршрут. Новый клиент на каждый запрос означал бы новый
@@ -156,7 +156,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         if (!proxy.isEnabled) {
             return builder.build()
         }
-        require(proxy.isValid) { "Укажите корректные адрес и порт прокси" }
+        require(proxy.isValid) { "Вкажіть правильні адресу й порт проксі" }
         builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxy.host.trim(), proxy.port)))
         if (proxy.username.isNotBlank()) {
             builder.proxyAuthenticator { _, response ->
@@ -183,7 +183,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
     internal fun parseState(root: JSONObject): StateResult {
         val code = root.optInt("code", -1)
         if (code != 0) return StateResult(-1, errorMessage(code, serverMessage(root)))
-        val data = root.optJSONObject("data") ?: return StateResult(-1, "Пустой ответ сервера")
+        val data = root.optJSONObject("data") ?: return StateResult(-1, "Порожня відповідь сервера")
         val deadline = data.optString("deadline_format")
         // Xiaomi отвечает парой is_pass + button_state. Разбираем все
         // сочетания явно: домысливать статус нельзя, иначе человеку
@@ -191,13 +191,13 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         val isPass = data.optInt("is_pass", -1)
         val buttonState = data.optInt("button_state", -1)
         return when {
-            isPass == 1 -> StateResult(1, "Доступ к разблокировке уже получен до $deadline", deadline, isPass, buttonState)
-            isPass == 4 && buttonState == 1 -> StateResult(2, "Можно подать заявку", deadline, isPass, buttonState)
-            isPass == 4 && buttonState == 2 -> StateResult(3, "Ошибка аккаунта. Повторите после $deadline", deadline, isPass, buttonState)
-            isPass == 4 && buttonState == 3 -> StateResult(4, "Аккаунт создан менее 30 дней назад", deadline, isPass, buttonState)
+            isPass == 1 -> StateResult(1, "Доступ до розблокування вже отримано до $deadline", deadline, isPass, buttonState)
+            isPass == 4 && buttonState == 1 -> StateResult(2, "Можна подати заявку", deadline, isPass, buttonState)
+            isPass == 4 && buttonState == 2 -> StateResult(3, "Помилка акаунта. Повторіть після $deadline", deadline, isPass, buttonState)
+            isPass == 4 && buttonState == 3 -> StateResult(4, "Акаунт створено менше 30 днів тому", deadline, isPass, buttonState)
             else -> StateResult(
                 5,
-                "Xiaomi вернул незнакомый статус (is_pass=$isPass, button_state=$buttonState). Проверьте заявку в Mi Community",
+                "Xiaomi повернула незнайомий статус (is_pass=$isPass, button_state=$buttonState). Перевірте заявку в Mi Community",
                 deadline,
                 isPass,
                 buttonState,
@@ -214,24 +214,24 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         if (code == CODE_MAYBE_APPLIED) {
             return ApplyResult(
                 code = 7,
-                message = "Xiaomi не подтвердил заявку явно. Проверяю статус аккаунта…",
+                message = "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…",
                 serverTime = serverTime,
                 needsStateCheck = true,
             )
         }
         if (code != 0) return ApplyResult(-1, errorMessage(code, serverMessage(root)), serverTime)
-        val data = root.optJSONObject("data") ?: return ApplyResult(-1, "Пустой ответ сервера", serverTime)
+        val data = root.optJSONObject("data") ?: return ApplyResult(-1, "Порожня відповідь сервера", serverTime)
         val deadline = data.optString("deadline_format")
         val applyResult = data.optInt("apply_result", -1)
         return when (applyResult) {
-            1 -> ApplyResult(1, "Заявка успешно подана", serverTime, true)
-            2, 4 -> ApplyResult(2, "Ошибка аккаунта. Повторите после $deadline", serverTime)
-            3 -> ApplyResult(3, "Лимит заявок исчерпан. Повторите после $deadline (GMT+8)", serverTime)
+            1 -> ApplyResult(1, "Заявку успішно подано", serverTime, true)
+            2, 4 -> ApplyResult(2, "Помилка акаунта. Повторіть після $deadline", serverTime)
+            3 -> ApplyResult(3, "Ліміт заявок вичерпано. Повторіть після $deadline (GMT+8)", serverTime)
             // Остальные значения Xiaomi не описал. Гадать «отклонена» или
             // «повторите позже» нельзя — отправляем человека к статусу заявки.
             else -> ApplyResult(
                 6,
-                "Xiaomi не назвал результат (apply_result=$applyResult). Проверяю статус аккаунта…",
+                "Xiaomi не назвала результат (apply_result=$applyResult). Перевіряю статус акаунта…",
                 serverTime,
                 needsStateCheck = true,
             )
@@ -240,14 +240,14 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
 
     /** Текст ошибки Xiaomi: в разных ответах он лежит в `msg` или `message`. */
     private fun serverMessage(root: JSONObject): String =
-        root.optString("msg").ifBlank { root.optString("message") }.ifBlank { "Ошибка API" }
+        root.optString("msg").ifBlank { root.optString("message") }.ifBlank { "Помилка API" }
 
     private fun errorMessage(code: Int, fallback: String): String = when (code) {
-        100001 -> "Ошибка параметров"
-        100002 -> "Ошибка CSRF-токена"
-        100003 -> "Операция не выполнена"
-        100004, 10004 -> "Требуется повторный вход"
-        100009 -> "Аккаунт заблокирован"
+        100001 -> "Помилка параметрів"
+        100002 -> "Помилка CSRF-токена"
+        100003 -> "Операцію не виконано"
+        100004, 10004 -> "Потрібен повторний вхід"
+        100009 -> "Акаунт заблоковано"
         else -> "$fallback (код $code)"
     }
 

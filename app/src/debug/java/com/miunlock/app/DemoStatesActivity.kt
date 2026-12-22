@@ -68,7 +68,7 @@ class DemoStatesActivity : ComponentActivity() {
         setContent {
             // Номер состояния можно задать при запуске: adb ... --ei state 6
             var index by remember { mutableStateOf(intent.getIntExtra("state", 0).coerceIn(0, demos().size - 1)) }
-            var language by remember { mutableStateOf("ru") }
+            var language by remember { mutableStateOf("uk") }
             val demo = demos()[index]
             MiUnlockTheme {
                 CompositionLocalProvider(LocalLanguage provides language) {
@@ -119,56 +119,56 @@ private val loggedIn = UnlockSession(
 )
 
 private fun demos(): List<Demo> = listOf(
-    Demo("01 не вошёл в аккаунт", UnlockUiState()),
+    Demo("01 не ввійшов в акаунт", UnlockUiState()),
     Demo(
-        "02 вошёл, телефона нет",
+        "02 увійшов, телефона немає",
         UnlockUiState(session = loggedIn, status = Bilingual("", "")),
     ),
     Demo(
-        "03 устройство найдено",
+        "03 пристрій знайдено",
         UnlockUiState(
             session = loggedIn,
             deviceLabel = "Xiaomi Redmi Note 8 Pro",
             product = "begonia",
-            status = Bilingual("Устройство подключено", "Device connected", "设备已连接"),
+            status = Bilingual("Пристрій підключено", "Device connected", "设备已连接"),
         ),
     ),
     Demo(
-        "04 идёт: запрос nonce",
+        "04 триває: запит nonce",
         UnlockUiState(
             session = loggedIn,
             deviceLabel = "Xiaomi Redmi Note 8 Pro",
             product = "begonia",
             running = true,
             step = UnlockStep.NONCE,
-            status = Bilingual("Запрашиваю nonce", "Requesting a nonce", "正在请求 nonce"),
+            status = Bilingual("Запитую nonce", "Requesting a nonce", "正在请求 nonce"),
         ),
     ),
     Demo(
-        "05 идёт: подпись в загрузчик",
+        "05 триває: підпис у завантажувач",
         UnlockUiState(
             session = loggedIn,
             deviceLabel = "Xiaomi Redmi Note 8 Pro",
             product = "begonia",
             running = true,
             step = UnlockStep.STAGE,
-            status = Bilingual("Передаю подпись в загрузчик", "Uploading the signature to the bootloader", "正在将签名写入引导加载程序"),
+            status = Bilingual("Передаю підпис у завантажувач", "Uploading the signature to the bootloader", "正在将签名写入引导加载程序"),
         ),
     ),
     Demo(
-        "06 подтверждение: данные сотрутся",
+        "06 підтвердження: дані зітруться",
         UnlockUiState(
             session = loggedIn,
             deviceLabel = "Xiaomi Redmi Note 8 Pro",
             product = "begonia",
             confirm = UnlockUiState.ClearConfirm(
                 cleanOrNot = true,
-                notice = "После разблокировки телефон загрузится как новый: все фото, контакты и приложения будут удалены.",
+                notice = "Після розблокування телефон завантажиться як новий: усі фото, контакти й застосунки буде видалено.",
             ),
         ),
     ),
     Demo(
-        "07 подтверждение: данные сохранятся",
+        "07 підтвердження: дані збережуться",
         UnlockUiState(
             session = loggedIn,
             deviceLabel = "Xiaomi Redmi Note 8 Pro",
@@ -177,7 +177,7 @@ private fun demos(): List<Demo> = listOf(
         ),
     ),
     Demo(
-        "08 ждать N часов",
+        "08 чекати N годин",
         UnlockUiState(
             session = loggedIn,
             deviceLabel = "Xiaomi Redmi Note 8 Pro",
@@ -187,7 +187,7 @@ private fun demos(): List<Demo> = listOf(
         ),
     ),
     Demo(
-        "09 ошибка с кодом",
+        "09 помилка з кодом",
         UnlockUiState(
             session = loggedIn,
             deviceLabel = "Xiaomi Redmi Note 8 Pro",
@@ -197,23 +197,23 @@ private fun demos(): List<Demo> = listOf(
         ),
     ),
     Demo(
-        "10 успех",
+        "10 успіх",
         UnlockUiState(
             session = loggedIn,
             deviceLabel = "Xiaomi Redmi Note 8 Pro",
             product = "begonia",
             step = UnlockStep.DONE,
-            status = Bilingual("Разблокировано", "Unlocked", "已解锁"),
+            status = Bilingual("Розблоковано", "Unlocked", "已解锁"),
         ),
     ),
     Demo(
-        "11 успех (EN)",
+        "11 успіх (EN)",
         UnlockUiState(
             session = loggedIn,
             deviceLabel = "Xiaomi Redmi Note 8 Pro",
             product = "begonia",
             step = UnlockStep.DONE,
-            status = Bilingual("Разблокировано", "Unlocked", "已解锁"),
+            status = Bilingual("Розблоковано", "Unlocked", "已解锁"),
         ),
     ),
 )
@@ -248,9 +248,9 @@ private fun DemoBar(
             onClick = {
                 onLanguage(
                     when (language) {
-                        "ru" -> "en"
+                        "uk" -> "en"
                         "en" -> "zh"
-                        else -> "ru"
+                        else -> "uk"
                     },
                 )
             },
@@ -259,9 +259,9 @@ private fun DemoBar(
         ) {
             Text(
                 when (language) {
-                    "ru" -> "EN"
+                    "uk" -> "EN"
                     "en" -> "中文"
-                    else -> "RU"
+                    else -> "UK"
                 },
                 fontSize = 12.sp,
             )

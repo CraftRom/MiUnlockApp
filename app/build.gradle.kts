@@ -48,6 +48,8 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         vectorDrawables { useSupportLibrary = true }
+        // Лише мови застосунку: бібліотеки AndroidX приносять ще кілька десятків.
+        resourceConfigurations += listOf("en", "uk", "zh", "zh-rCN")
         // ARM для телефонов и x86_64 для Chromebook (ARCVM). Переопределить
         // список можно через -PabiFilters=arm64-v8a
         val abis = (project.findProperty("abiFilters") as String?)

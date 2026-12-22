@@ -185,13 +185,13 @@ class UnlockApi(private val proxy: ProxySettings = ProxySettings()) {
                 // неверная зона, истёкшая сессия, блокировка по IP.
                 DebugLog.error(
                     LogTag.API,
-                    "POST $path: HTTP ${response.code}, начало тела: ${body.take(200)}",
+                    "POST $path: HTTP ${response.code}, початок тіла: ${body.take(200)}",
                 )
                 // 401 без тела с WWW-Authenticate — это отдельный шлюз на
                 // unlock-хосте, а не отказ по подписи: различать важно.
                 val gate = response.header("WWW-Authenticate")
                 if (gate != null) {
-                    DebugLog.error(LogTag.API, "POST $path: сервер требует авторизацию «$gate»")
+                    DebugLog.error(LogTag.API, "POST $path: сервер вимагає авторизацію «$gate»")
                 }
                 DebugLog.trace(
                     LogTag.API,
@@ -200,15 +200,15 @@ class UnlockApi(private val proxy: ProxySettings = ProxySettings()) {
                 throw IllegalStateException("HTTP ${response.code} на $path")
             }
             if (body.isBlank()) {
-                DebugLog.error(LogTag.API, "POST $path: пустой ответ")
-                throw IllegalStateException("пустой ответ сервера")
+                DebugLog.error(LogTag.API, "POST $path: порожня відповідь")
+                throw IllegalStateException("порожня відповідь сервера")
             }
             val json = try {
                 UnlockCrypto.decryptResponse(body, ssecurity)
             } catch (error: Exception) {
                 DebugLog.error(
                     LogTag.API,
-                    "POST $path: не расшифрован ответ, начало: ${body.take(200)}",
+                    "POST $path: відповідь не розшифровано, початок: ${body.take(200)}",
                 )
                 throw error
             }

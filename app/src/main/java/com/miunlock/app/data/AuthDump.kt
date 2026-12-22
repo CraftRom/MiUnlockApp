@@ -46,12 +46,12 @@ object AuthDump {
 
     /** Секрет не печатаем: только длину. По ней видно, что значение не пустое. */
     private fun masked(value: String): String =
-        if (value.isBlank()) "нет" else "${value.length} симв."
+        if (value.isBlank()) "немає" else "${value.length} симв."
 
     /** Имена cookie и длины: какие куски сессии на месте, без их содержимого. */
     private fun namedCookies(session: UnlockSession): String {
         val header = session.cookieHeader()
-        if (header.isBlank()) return "нет"
+        if (header.isBlank()) return "немає"
         return header.split("; ")
             .mapNotNull { part ->
                 val name = part.substringBefore('=', "").trim()

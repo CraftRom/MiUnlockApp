@@ -31,7 +31,7 @@ class TimeSyncTest {
         // На 1200-й мс у сервера: отправка ответа + 90 мс обратного пути.
         val anchor = ClockAnchor(1_200 * ms + sample.offsetNanos, 1_200 * ms, true)
         val error = anchor.nowNanos(1_200 * ms) - received.plusMillis(110).toEpochNanos()
-        assertTrue("ошибка $error нс", kotlin.math.abs(error) < 1_000)
+        assertTrue("похибка $error нс", kotlin.math.abs(error) < 1_000)
     }
 
     @Test

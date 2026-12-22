@@ -21,14 +21,14 @@ class StatusCheck(private val api: UnlockApi) {
         if (!session.isValid) {
             return UnlockOutcome.Failure(
                 UnlockStep.AHA,
-                "нет сессии Mi Account — войдите в режиме разблокировки",
+                "немає сесії Mi Account — увійдіть у режимі розблокування",
             )
         }
         val domains = domainsFor(session)
         DebugLog.add(
             LogLevel.INFO,
             LogTag.API,
-            "проверка по токену: ${saved.product}, uid ${session.userId}, домены ${domains.joinToString(" → ")}",
+            "перевірка за токеном: ${saved.product}, uid ${session.userId}, домени ${domains.joinToString(" → ")}",
         )
         var last: UnlockApiResult? = null
         for (domain in domains) {
@@ -60,11 +60,11 @@ class StatusCheck(private val api: UnlockApi) {
             DebugLog.add(
                 LogLevel.INFO,
                 LogTag.API,
-                "проверка по токену на $domain: код ${result.code} ${result.desc}",
+                "перевірка за токеном на $domain: код ${result.code} ${result.desc}",
             )
             if (result.isOk) {
                 // Сервер подписал токен: разрешение есть, срок не назван.
-                return UnlockOutcome.Success("Разрешение есть — можно разблокировать")
+                return UnlockOutcome.Success("Дозвіл є — можна розблокувати")
             }
             last = result
             // Другая зона может ответить иначе — перебираем, как в разблокировке.
@@ -72,13 +72,13 @@ class StatusCheck(private val api: UnlockApi) {
         }
         val answer = last ?: return UnlockOutcome.Failure(
             UnlockStep.AHA,
-            "сервер не ответил ни в одной зоне",
+            "сервер не відповів у жодній зоні",
         )
         val waitHours = answer.json.optJSONObject("data")
             ?.optInt("waitHour", 0)
             ?.takeIf { it > 0 }
         if (waitHours != null) {
-            DebugLog.add(LogLevel.INFO, LogTag.API, "проверка по токену: осталось $waitHours ч")
+            DebugLog.add(LogLevel.INFO, LogTag.API, "перевірка за токеном: залишилося $waitHours год")
         }
         return UnlockOutcome.Failure(UnlockStep.AHA, answer.desc, answer.code, waitHours)
     }

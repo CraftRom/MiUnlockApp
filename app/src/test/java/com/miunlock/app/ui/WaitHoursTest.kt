@@ -19,7 +19,7 @@ class WaitHoursTest {
 
     @Test
     fun `русский текст`() {
-        assertEquals(168, waitHoursIn("Попробуйте через 168 часов"))
+        assertEquals(168, waitHoursIn("Спробуйте через 168 годин"))
     }
 
     @Test

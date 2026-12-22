@@ -25,7 +25,7 @@ class SessionRefresher(context: Context, private val store: UnlockStore) {
         if (session.cookies.isEmpty() || session.sid.isBlank()) {
             DebugLog.add(
                 LogLevel.TRACE, LogTag.AUTH,
-                "сессия не обновляется: нет cookies или имени сервиса",
+                "сесія не оновлюється: немає cookies або назви сервісу",
             )
             return session
         }

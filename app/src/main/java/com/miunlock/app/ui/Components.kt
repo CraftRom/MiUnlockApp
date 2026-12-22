@@ -270,7 +270,7 @@ fun ConsoleScreen(onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Консоль", "Console", "日志"), style = MaterialTheme.typography.displaySmall)
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { DebugLog.clear() }) { Text(tr("ОЧИСТИТЬ", "CLEAR", "清空")) }
+                    TextButton(onClick = { DebugLog.clear() }) { Text(tr("ОЧИСТИТИ", "CLEAR", "清空")) }
                     TextButton(onClick = onBack) { Text(tr("ГОТОВО", "DONE", "完成")) }
                 }
             }
@@ -283,7 +283,7 @@ fun ConsoleScreen(onBack: () -> Unit) {
                         DebugLog.add(
                             LogLevel.INFO,
                             LogTag.UI,
-                            "лог скопирован в буфер: ${text.length} символов",
+                            "журнал скопійовано в буфер: ${text.length} символів",
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -291,15 +291,15 @@ fun ConsoleScreen(onBack: () -> Unit) {
                 ) {
                     Text(
                         if (copied) {
-                            tr("СКОПИРОВАНО", "COPIED", "已复制")
+                            tr("СКОПІЙОВАНО", "COPIED", "已复制")
                         } else {
-                            tr("КОПИРОВАТЬ ВЕСЬ ЛОГ", "COPY FULL LOG", "复制完整日志")
+                            tr("КОПІЮВАТИ ВЕСЬ ЖУРНАЛ", "COPY FULL LOG", "复制完整日志")
                         },
                     )
                 }
                 Text(
                     tr(
-                        "Событий: ${events.size}. В копию попадает шапка с моделью, версией Android и сборкой.",
+                        "Подій: ${events.size}. До копії потрапляє шапка з моделлю, версією Android і збіркою.",
                         "Events: ${events.size}. The copy includes a header with model, Android version and build.",
                         "记录数：${events.size}。复制内容包含机型、Android 版本及应用构建信息。",
                     ),
@@ -309,7 +309,7 @@ fun ConsoleScreen(onBack: () -> Unit) {
                 )
             }
             if (events.isEmpty()) {
-                item { Text(tr("Событий пока нет", "No events yet", "暂无日志记录"), color = MaterialTheme.colorScheme.secondary) }
+                item { Text(tr("Подій поки немає", "No events yet", "暂无日志记录"), color = MaterialTheme.colorScheme.secondary) }
             } else {
                 items(events.reversed()) { event ->
                     val message = localizedDebugMessage(event.message, language)
@@ -353,61 +353,61 @@ fun ConsoleScreen(onBack: () -> Unit) {
 fun localizedDebugMessage(message: String, language: String): String {
     if (language == "zh") {
         return when {
-            message == "Журнал очищен" -> "日志已清空"
-            message == "Запуск проверки" || message == "Запуск проверки аккаунта" -> "开始检查账号"
-            message == "Запуск фоновой подачи заявки" -> "启动后台申请任务"
-            message == "Проверка HTTP прокси" -> "正在测试 HTTP 代理"
-            message == "Прокси подключён" -> "代理已连接"
-            message == "Фоновая задача отменена" -> "后台任务已取消"
-            message.startsWith("Ошибка прокси: ") -> "代理错误：${message.removePrefix("Ошибка прокси: ")}"
-            message.startsWith("Ошибка проверки: ") -> "检查错误：${message.removePrefix("Ошибка проверки: ")}"
+            message == "Журнал очищено" -> "日志已清空"
+            message == "Запуск перевірки" || message == "Запуск перевірки акаунта" -> "开始检查账号"
+            message == "Запуск фонового подання заявки" -> "启动后台申请任务"
+            message == "Перевірка HTTP проксі" -> "正在测试 HTTP 代理"
+            message == "Проксі підключено" -> "代理已连接"
+            message == "Фонове завдання скасовано" -> "后台任务已取消"
+            message.startsWith("Помилка проксі: ") -> "代理错误：${message.removePrefix("Помилка проксі: ")}"
+            message.startsWith("Помилка перевірки: ") -> "检查错误：${message.removePrefix("Помилка перевірки: ")}"
             message == "Xiaomi state request через HTTP proxy" -> "通过 HTTP 代理请求小米账号状态"
-            message == "Xiaomi state request через без прокси" -> "直连请求小米账号状态（无代理）"
-            message.startsWith("Смещение: ") -> message
-                .replace("Смещение", "提前量")
-                .replace("быстрая половина RTT / 2 + запас", "较快半数 RTT / 2 + 余量")
+            message == "Xiaomi state request через без проксі" -> "直连请求小米账号状态（无代理）"
+            message.startsWith("Випередження: ") -> message
+                .replace("Випередження", "提前量")
+                .replace("RTT / 2 мінус запас на прихід після півночі", "RTT / 2 减去零点后到达余量")
                 .replace("мс", "ms")
-            message.startsWith("Сервис: ") -> message
-                .replace("Сервис:", "服务：")
-                .replace("Проверяю состояние аккаунта…", "正在检查账号状态…")
-                .replace("Ожидаю окно подачи", "正在等待申请窗口")
-                .replace("Прогреваю соединение…", "正在预热连接…")
-                .replace("Отправляю заявку…", "正在提交申请…")
-                .replace("Сетевая попытка", "网络重试")
-                .replace("ошибка выполнения", "执行错误")
-                .replace("Остановлено пользователем", "用户已停止")
-                .replace("Остановлено", "已停止")
+            message.startsWith("Сервіс: ") -> message
+                .replace("Сервіс:", "服务：")
+                .replace("Перевіряю стан акаунта…", "正在检查账号状态…")
+                .replace("Чекаю на вікно подання", "正在等待申请窗口")
+                .replace("Прогріваю з’єднання…", "正在预热连接…")
+                .replace("Надсилаю заявку…", "正在提交申请…")
+                .replace("Мережева спроба", "网络重试")
+                .replace("помилка виконання", "执行错误")
+                .replace("Зупинено користувачем", "用户已停止")
+                .replace("Зупинено", "已停止")
             else -> message
         }
     }
     if (language != "en") return message
     return when {
-        message == "Журнал очищен" -> "Log cleared"
-        message == "Запуск проверки аккаунта" -> "Account check started"
-        message == "Запуск фоновой подачи заявки" -> "Background application started"
-        message == "Проверка HTTP прокси" -> "HTTP proxy check started"
-        message == "Прокси подключён" -> "Proxy connected"
-        message == "Фоновая задача отменена" -> "Background task cancelled"
-        message.startsWith("Ошибка прокси: ") -> "Proxy error: ${message.removePrefix("Ошибка прокси: ")}"
-        message.startsWith("Ошибка проверки: ") -> "Check error: ${message.removePrefix("Ошибка проверки: ")}"
+        message == "Журнал очищено" -> "Log cleared"
+        message == "Запуск перевірки акаунта" -> "Account check started"
+        message == "Запуск фонового подання заявки" -> "Background application started"
+        message == "Перевірка HTTP проксі" -> "HTTP proxy check started"
+        message == "Проксі підключено" -> "Proxy connected"
+        message == "Фонове завдання скасовано" -> "Background task cancelled"
+        message.startsWith("Помилка проксі: ") -> "Proxy error: ${message.removePrefix("Помилка проксі: ")}"
+        message.startsWith("Помилка перевірки: ") -> "Check error: ${message.removePrefix("Помилка перевірки: ")}"
         message == "Xiaomi state request через HTTP proxy" -> "Xiaomi state request through HTTP proxy"
-        message == "Xiaomi state request через без прокси" -> "Xiaomi state request without proxy"
-        message.startsWith("Смещение: ") -> message
-            .replace("Смещение", "Advance")
-            .replace("быстрая половина RTT / 2 + запас", "fastest half RTT / 2 + margin")
-        message.startsWith("Проверка завершена: ") -> message
-            .replace("Проверка завершена", "Check complete")
-            .replace("смещение", "advance")
+        message == "Xiaomi state request через без проксі" -> "Xiaomi state request without proxy"
+        message.startsWith("Випередження: ") -> message
+            .replace("Випередження", "Advance")
+            .replace("RTT / 2 мінус запас на прихід після півночі", "RTT / 2 minus the after-midnight margin")
+        message.startsWith("Перевірку завершено: ") -> message
+            .replace("Перевірку завершено", "Check complete")
+            .replace("випередження", "advance")
             .replace("код", "code")
-        message.startsWith("Сервис: ") -> message
-            .replace("Проверяю состояние аккаунта…", "Checking account state…")
-            .replace("Ожидаю окно подачи", "Waiting for application window")
-            .replace("Прогреваю соединение…", "Warming up connection…")
-            .replace("Отправляю заявку…", "Submitting application…")
-            .replace("Сетевая попытка", "Network attempt")
-            .replace("ошибка выполнения", "execution error")
-            .replace("Остановлено пользователем", "Stopped by user")
-            .replace("Остановлено", "Stopped")
+        message.startsWith("Сервіс: ") -> message
+            .replace("Перевіряю стан акаунта…", "Checking account state…")
+            .replace("Чекаю на вікно подання", "Waiting for application window")
+            .replace("Прогріваю з’єднання…", "Warming up connection…")
+            .replace("Надсилаю заявку…", "Submitting application…")
+            .replace("Мережева спроба", "Network attempt")
+            .replace("помилка виконання", "execution error")
+            .replace("Зупинено користувачем", "Stopped by user")
+            .replace("Зупинено", "Stopped")
         else -> message
     }
 }

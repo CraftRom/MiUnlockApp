@@ -49,13 +49,13 @@ object FastbootCodec {
 
     fun buildCommand(command: String): ByteArray {
         val bytes = command.toByteArray(StandardCharsets.US_ASCII)
-        require(bytes.size <= MAX_COMMAND) { "команда длиннее $MAX_COMMAND байт: $command" }
+        require(bytes.size <= MAX_COMMAND) { "команда довша за $MAX_COMMAND байт: $command" }
         return bytes
     }
 
     /** Длина для `download:` — ровно 8 hex-цифр в нижнем регистре. */
     fun hexLength(size: Int): String {
-        require(size >= 0) { "длина не может быть отрицательной" }
+        require(size >= 0) { "довжина не може бути від’ємною" }
         return String.format(Locale.US, "%08x", size)
     }
 

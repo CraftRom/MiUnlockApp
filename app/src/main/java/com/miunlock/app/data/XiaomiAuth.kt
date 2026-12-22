@@ -138,13 +138,13 @@ class XiaomiAuth {
     }
 
     suspend fun sendNativeVerificationCode(method: String) = withContext(Dispatchers.IO) {
-        check(nativeVerificationContext != null) { "Сначала войдите с логином и паролем" }
+        check(nativeVerificationContext != null) { "Спочатку ввійдіть з логіном і паролем" }
         val url = if (method == "PH") SEND_PHONE_TICKET_URL else SEND_EMAIL_TICKET_URL
         val quota = passportClient.apiPost(
             USER_QUOTA_URL,
             mapOf("addressType" to method, "contentType" to "160040", "_json" to "true"),
         )
-        if (quota.optInt("info", 0) <= 0) error("Лимит отправки кодов Xiaomi исчерпан")
+        if (quota.optInt("info", 0) <= 0) error("Ліміт надсилання кодів Xiaomi вичерпано")
 
         val response = passportClient.apiPostEmpty(url)
         if (response.optInt("code", -1) != 0) {
@@ -158,22 +158,22 @@ class XiaomiAuth {
     suspend fun verifyNativeCode(method: String, code: String, sid: String): NativeLoginResult = withContext(Dispatchers.IO) {
         val url = if (method == "PH") VERIFY_PHONE_URL else VERIFY_EMAIL_URL
         val verified = passportClient.apiPost(url, mapOf("ticket" to code.trim(), "trust" to "true", "_json" to "true"))
-        if (verified.optInt("code", -1) != 0) error(verified.optString("desc", "Неверный код"))
+        if (verified.optInt("code", -1) != 0) error(verified.optString("desc", "Неправильний код"))
         val location = verified.getString("location")
         val followUp = passportClient.getRedirectLocation(location)
         passportClient.rawGetWithoutRedirect(followUp)
-        val authData = nativeAuthData ?: error("Сессия входа истекла")
+        val authData = nativeAuthData ?: error("Сесія входу минула")
         finishNativeLogin(passportClient.apiPost(SERVICE_LOGIN_AUTH2_URL, authData), sid)
     }
 
     private suspend fun finishNativeLogin(response: JSONObject, sid: String): NativeLoginResult {
         val code = response.optInt("code", -1)
-        if (code == 70016) error("Неверный Xiaomi ID, email, телефон или пароль")
-        if (code != 0 && !response.has("notificationUrl")) error(response.optString("desc", "Ошибка Xiaomi ($code)"))
+        if (code == 70016) error("Неправильний Xiaomi ID, email, телефон або пароль")
+        if (code != 0 && !response.has("notificationUrl")) error(response.optString("desc", "Помилка Xiaomi ($code)"))
         val notificationUrl = response.optString("notificationUrl")
         if (notificationUrl.isNotBlank()) {
             val context = notificationUrl.toHttpUrlOrNull()?.queryParameter("context")
-                ?: error("Xiaomi не передал контекст подтверждения")
+                ?: error("Xiaomi не передала контекст підтвердження")
             nativeVerificationContext = context
             val options = passportClient.apiGet(queryUrl(IDENTITY_LIST_URL, mapOf("sid" to sid, "supportedMask" to "0", "context" to context)))
                 .optJSONArray("options")
@@ -185,12 +185,12 @@ class XiaomiAuth {
                     }
                 }
             }
-            if (methods.isEmpty()) error("Нет поддерживаемого способа подтверждения Xiaomi")
+            if (methods.isEmpty()) error("Немає підтримуваного способу підтвердження Xiaomi")
             return NativeLoginResult(needsVerification = true, verificationMethods = methods)
         }
         val cookies = passportCookieJar.allCookies().associate { it.name to it.value }
         val missing = REQUIRED_PASS_TOKEN_COOKIES.filter { cookies[it].isNullOrBlank() }
-        if (missing.isNotEmpty()) error("Xiaomi не выдал ${missing.joinToString()}")
+        if (missing.isNotEmpty()) error("Xiaomi не видала ${missing.joinToString()}")
         return NativeLoginResult()
     }
 
@@ -218,12 +218,12 @@ class XiaomiAuth {
     }
 
     suspend fun pollPassportToken(): Map<String, String> = withContext(Dispatchers.IO) {
-        val url = pollUrl ?: error("URL проверки входа ещё не подготовлен")
+        val url = pollUrl ?: error("URL перевірки входу ще не підготовлено")
         Log.d(TAG, "pollPassportToken url=${url.take(120)}")
         passportClient.apiGet(url, timeoutSeconds = pollTimeoutSeconds + 5L)
         passportCookieJar.allCookies().associate { it.name to it.value }.also { cookies ->
             val missing = listOf("deviceId", "passToken", "userId").filter { cookies[it].isNullOrBlank() }
-            if (missing.isNotEmpty()) error("Вход ещё не завершён: нет ${missing.joinToString()}")
+            if (missing.isNotEmpty()) error("Вхід ще не завершено: немає ${missing.joinToString()}")
         }
     }
 
@@ -251,7 +251,7 @@ class XiaomiAuth {
         val passportCookies = passportCookieJar.allCookies()
             .associate { it.name to it.value }
         val missing = REQUIRED_PASS_TOKEN_COOKIES.filter { passportCookies[it].isNullOrBlank() }
-        if (missing.isNotEmpty()) error("Вход ещё не завершён: нет ${missing.joinToString()}")
+        if (missing.isNotEmpty()) error("Вхід ще не завершено: немає ${missing.joinToString()}")
 
         // Mirrors migate.get_service(): only these three passport cookies are sent.
         val rawCookies = passportCookies
@@ -308,13 +308,13 @@ class XiaomiAuth {
             return@withContext cookieJar.allCookies().associate { it.name to it.value }.toMutableMap().also { harvested ->
                 Log.d(TAG, "exchange direct cookies keys=${harvested.keys}")
                 if (harvested["new_bbs_serviceToken"].isNullOrBlank()) {
-                    error("Mi Community не выдал new_bbs_serviceToken через login-back")
+                    error("Mi Community не видала new_bbs_serviceToken через login-back")
                 }
             }
         }
 
         if (nonce.isNullOrBlank() || ssecurity.isNullOrBlank() || location.isNullOrBlank()) {
-            error("Неполный ответ сервера: nonce=$nonce ssecurity=${ssecurity?.take(4)} location=$location")
+            error("Неповна відповідь сервера: nonce=$nonce ssecurity=${ssecurity?.take(4)} location=$location")
         }
 
         // Step 2: clientSign = base64(sha1("nonce={nonce}&{ssecurity}"))
@@ -330,7 +330,7 @@ class XiaomiAuth {
         Log.d(TAG, "exchange signed cookies keys=${harvested.keys}")
 
         if (harvested["new_bbs_serviceToken"].isNullOrBlank()) {
-            error("Не удалось получить serviceToken. Проверьте вход.")
+            error("Не вдалося отримати serviceToken. Перевірте вхід.")
         }
 
         lastServiceSession = ServiceSession(
@@ -363,7 +363,7 @@ class XiaomiAuth {
 
         return newBuilder().readTimeout(timeoutSeconds, TimeUnit.SECONDS).build()
             .newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("HTTP ${response.code} при запросе к Xiaomi")
+            if (!response.isSuccessful) error("HTTP ${response.code} під час запиту до Xiaomi")
             val raw = response.body?.string().orEmpty()
             JSONObject(if (raw.startsWith("&&&START&&&")) raw.substring(11) else raw)
         }
@@ -381,7 +381,7 @@ class XiaomiAuth {
             .post(body)
             .build()
         return newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("HTTP ${response.code} при запросе к Xiaomi")
+            if (!response.isSuccessful) error("HTTP ${response.code} під час запиту до Xiaomi")
             val raw = response.body?.string().orEmpty()
             JSONObject(if (raw.startsWith("&&&START&&&")) raw.substring(11) else raw)
         }
@@ -396,7 +396,7 @@ class XiaomiAuth {
             .post(FormBody.Builder().build())
             .build()
         return newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("HTTP ${response.code} при запросе к Xiaomi")
+            if (!response.isSuccessful) error("HTTP ${response.code} під час запиту до Xiaomi")
             val raw = response.body?.string().orEmpty()
             JSONObject(if (raw.startsWith("&&&START&&&")) raw.substring(11) else raw)
         }
@@ -417,7 +417,7 @@ class XiaomiAuth {
                 .map { item -> "${item.code}:${item.headers.values("Set-Cookie").map { value -> value.substringBefore('=') }}" }
                 .joinToString(" <- ")
             Log.d(TAG, "rawGet result chain=$chain")
-            if (!response.isSuccessful && !allowHttpError) error("HTTP ${response.code} при сервисном входе Xiaomi")
+            if (!response.isSuccessful && !allowHttpError) error("HTTP ${response.code} під час сервісного входу Xiaomi")
             if (!response.isSuccessful) Log.d(TAG, "rawGet ignored HTTP ${response.code} url=${url.take(120)}")
         }
     }
@@ -431,7 +431,7 @@ class XiaomiAuth {
             .build()
         return newBuilder().followRedirects(false).followSslRedirects(false).build()
             .newCall(request).execute().use { response ->
-                response.header("Location") ?: error("Xiaomi не передал redirect после проверки кода")
+                response.header("Location") ?: error("Xiaomi не передала redirect після перевірки коду")
             }
     }
 

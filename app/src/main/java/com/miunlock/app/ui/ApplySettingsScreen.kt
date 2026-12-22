@@ -136,21 +136,21 @@ fun SettingsScreen(
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Настройки", "Settings", "设置"), style = MaterialTheme.typography.displaySmall)
+                    Text(tr("Налаштування", "Settings", "设置"), style = MaterialTheme.typography.displaySmall)
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onBack) { Text(tr("ГОТОВО", "DONE", "完成")) }
                 }
             }
             item {
                 SketchCard {
-                    SectionTitle("01", tr("ЯЗЫК", "LANGUAGE", "语言"))
+                    SectionTitle("01", tr("МОВА", "LANGUAGE", "语言"))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
-                            onClick = { dispatch(AppIntent.SetLanguage("ru")) },
+                            onClick = { dispatch(AppIntent.SetLanguage("uk")) },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = if (state.settings.language == "ru") MiOrangeSoft else Color.Transparent),
-                        ) { Text("🇷🇺", fontSize = 22.sp) }
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = if (state.settings.language == "uk") MiOrangeSoft else Color.Transparent),
+                        ) { Text("🇺🇦", fontSize = 22.sp) }
                         OutlinedButton(
                             onClick = { dispatch(AppIntent.SetLanguage("en")) },
                             modifier = Modifier.weight(1f),
@@ -170,7 +170,7 @@ fun SettingsScreen(
             item { ProxyCard(state, dispatch) }
             item {
                 Text(
-                    "${tr("Версия", "Version", "版本")} ${BuildConfig.VERSION_NAME}",
+                    "${tr("Версія", "Version", "版本")} ${BuildConfig.VERSION_NAME}",
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.secondary,
                     textAlign = TextAlign.Center,
@@ -190,22 +190,22 @@ private fun SettingsCard(
     onNotificationSettings: () -> Unit,
 ) {
     SketchCard {
-        SectionTitle("02", tr("НАДЕЖНОСТЬ", "RELIABILITY", "后台保活"))
-        ToggleRow(tr("Автовосстановление после перезагрузки", "Resume after reboot", "重启后自动恢复等待"), state.settings.autoResume) { dispatch(AppIntent.SetAutoResume(it)) }
-        ToggleRow(tr("Повторять каждый день, пока квота исчерпана", "Retry daily while the quota is full", "名额已满时每天自动重试"), state.settings.repeatDaily) { dispatch(AppIntent.SetRepeatDaily(it)) }
-        ToggleRow(tr("Вибрация результата", "Vibrate on result", "出结果时震动提醒"), state.settings.vibration) { dispatch(AppIntent.SetVibration(it)) }
-        ToggleRow(tr("Статус и кнопка остановки в уведомлениях", "Status and stop button in notifications", "通知栏显示状态与停止按钮"), state.settings.statusNotifications) { dispatch(AppIntent.SetStatusNotifications(it)) }
+        SectionTitle("02", tr("НАДІЙНІСТЬ", "RELIABILITY", "后台保活"))
+        ToggleRow(tr("Автовідновлення після перезавантаження", "Resume after reboot", "重启后自动恢复等待"), state.settings.autoResume) { dispatch(AppIntent.SetAutoResume(it)) }
+        ToggleRow(tr("Повторювати щодня, поки квоту вичерпано", "Retry daily while the quota is full", "名额已满时每天自动重试"), state.settings.repeatDaily) { dispatch(AppIntent.SetRepeatDaily(it)) }
+        ToggleRow(tr("Вібрація результату", "Vibrate on result", "出结果时震动提醒"), state.settings.vibration) { dispatch(AppIntent.SetVibration(it)) }
+        ToggleRow(tr("Статус і кнопка зупинки у сповіщеннях", "Status and stop button in notifications", "通知栏显示状态与停止按钮"), state.settings.statusNotifications) { dispatch(AppIntent.SetStatusNotifications(it)) }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onBatterySettings, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-            Text(tr("Отключить экономию батареи", "Disable battery optimization", "关闭电池优化"))
+            Text(tr("Вимкнути економію батареї", "Disable battery optimization", "关闭电池优化"))
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onNotificationSettings, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-            Text(tr("Включить уведомления", "Enable notifications", "开启通知权限"))
+            Text(tr("Увімкнути сповіщення", "Enable notifications", "开启通知权限"))
         }
         Text(
             tr(
-                "Для длительного ожидания не отключайте системное уведомление Mi Unlock. На Xiaomi также включите Автозапуск и режим батареи «Без ограничений».",
+                "Для тривалого очікування не вимикайте системне сповіщення Mi Unlock. На Xiaomi також увімкніть автозапуск і режим батареї «Без обмежень».",
                 "For long waits, keep the Mi Unlock system notification enabled. On Xiaomi, also enable Autostart and Unrestricted battery mode.",
                 "长时间后台等待时请勿关闭 Mi Unlock 常驻通知。小米手机还需开启“自启动”并将省电策略设为“无限制”。",
             ),
@@ -222,20 +222,20 @@ private fun ProxyCard(state: AppState, dispatch: (AppIntent) -> Unit) {
     val rawStatus = if (proxy.isEnabled) state.proxyStatus else null
     val status = when {
         !proxy.isEnabled -> null
-        rawStatus == "Прокси подключён" -> tr("Прокси подключён", "Proxy connected", "代理已连接")
-        rawStatus == "Прокси недоступен" -> tr("Прокси недоступен", "Proxy unavailable", "代理不可用")
-        else -> tr("Прокси не проверен", "Proxy not checked", "代理未测试")
+        rawStatus == "Проксі підключено" -> tr("Проксі підключено", "Proxy connected", "代理已连接")
+        rawStatus == "Проксі недоступний" -> tr("Проксі недоступний", "Proxy unavailable", "代理不可用")
+        else -> tr("Проксі не перевірено", "Proxy not checked", "代理未测试")
     }
     val statusColor = when (rawStatus) {
-        "Прокси подключён" -> Color(0xFF239B56)
-        "Прокси недоступен" -> MaterialTheme.colorScheme.error
+        "Проксі підключено" -> Color(0xFF239B56)
+        "Проксі недоступний" -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.secondary
     }
     SketchCard {
-        SectionTitle("03", tr("ПРОКСИ ДЛЯ ЗАЯВКИ", "APPLICATION PROXY", "申请代理"))
+        SectionTitle("03", tr("ПРОКСІ ДЛЯ ЗАЯВКИ", "APPLICATION PROXY", "申请代理"))
         Text(
             tr(
-                "При включении все запросы Xiaomi для проверки и подачи идут только через этот прокси.",
+                "Якщо ввімкнено, усі запити Xiaomi для перевірки й подання йдуть лише через цей проксі.",
                 "When enabled, all Xiaomi checks and application requests use only this proxy.",
                 "启用后，所有小米状态检查与申请请求都将仅通过此代理发送。",
             ),
@@ -243,7 +243,7 @@ private fun ProxyCard(state: AppState, dispatch: (AppIntent) -> Unit) {
         )
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProxyTypeButton(tr("ВЫКЛ", "OFF", "关闭"), proxy.type == ProxyType.NONE, Modifier.weight(1f)) {
+            ProxyTypeButton(tr("ВИМК", "OFF", "关闭"), proxy.type == ProxyType.NONE, Modifier.weight(1f)) {
                 dispatch(AppIntent.SetProxyType(ProxyType.NONE))
             }
             ProxyTypeButton("HTTP", proxy.type == ProxyType.HTTP, Modifier.weight(1f)) {
@@ -255,7 +255,7 @@ private fun ProxyCard(state: AppState, dispatch: (AppIntent) -> Unit) {
             OutlinedTextField(
                 value = proxy.host,
                 onValueChange = { dispatch(AppIntent.SetProxyHost(it)) },
-                label = { Text(tr("IP или хост", "IP or host", "IP 或主机")) },
+                label = { Text(tr("IP або хост", "IP or host", "IP 或主机")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -272,7 +272,7 @@ private fun ProxyCard(state: AppState, dispatch: (AppIntent) -> Unit) {
             OutlinedTextField(
                 value = proxy.username,
                 onValueChange = { dispatch(AppIntent.SetProxyUsername(it)) },
-                label = { Text(tr("Логин", "Username", "用户名")) },
+                label = { Text(tr("Логін", "Username", "用户名")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -292,7 +292,7 @@ private fun ProxyCard(state: AppState, dispatch: (AppIntent) -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = MiOrange),
                 shape = RoundedCornerShape(14.dp),
-            ) { Text(if (state.isBusy) tr("ПРОВЕРЯЮ…", "CHECKING…", "测试中…") else tr("ПРОВЕРИТЬ ПРОКСИ", "CHECK PROXY", "测试代理")) }
+            ) { Text(if (state.isBusy) tr("ПЕРЕВІРЯЮ…", "CHECKING…", "测试中…") else tr("ПЕРЕВІРИТИ ПРОКСІ", "CHECK PROXY", "测试代理")) }
         }
         status?.let {
             Text(it, color = statusColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
@@ -322,8 +322,8 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 private fun DisclaimerCard() {
     Card(colors = CardDefaults.cardColors(containerColor = MiOrangeSoft.copy(alpha = .55f)), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.padding(16.dp)) {
-            Text("Честное использование", fontWeight = FontWeight.Black, color = Color(0xFF8B3A00))
-            Text("Используйте приложение только для одного собственного аккаунта. Оно автоматизирует официальный запрос Xiaomi, но не обходит ограничения сервера и не гарантирует выдачу разрешения.", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF603014))
+            Text("Чесне використання", fontWeight = FontWeight.Black, color = Color(0xFF8B3A00))
+            Text("Використовуйте застосунок лише для одного власного акаунта. Він автоматизує офіційний запит Xiaomi, але не обходить обмеження сервера й не гарантує видачі дозволу.", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF603014))
         }
     }
 }

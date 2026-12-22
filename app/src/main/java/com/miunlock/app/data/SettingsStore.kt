@@ -12,7 +12,7 @@ import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.SubmitTiming
 import com.miunlock.app.domain.UserSettings
-import com.miunlock.app.domain.defaultLanguage
+import com.miunlock.app.domain.supportedLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -82,7 +82,7 @@ class SettingsStore(private val context: Context) {
             autoResume = p[Keys.autoResume] ?: false,
             vibration = p[Keys.vibration] ?: true,
             statusNotifications = p[Keys.statusNotifications] ?: true,
-            language = p[Keys.language] ?: defaultLanguage(),
+            language = supportedLanguage(p[Keys.language]),
             hideRetryLaterHint = p[Keys.hideRetryLaterHint] ?: false,
         )
     }

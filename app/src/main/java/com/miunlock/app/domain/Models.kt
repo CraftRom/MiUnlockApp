@@ -38,7 +38,7 @@ data class UserSettings(
     val autoResume: Boolean = false,
     val vibration: Boolean = true,
     val statusNotifications: Boolean = true,
-    val language: String = "ru",
+    val language: String = "uk",
     /** Пользователь нажал «Принять» с галочкой — окно про «попробуйте завтра» больше не показываем. */
     val hideRetryLaterHint: Boolean = false,
 ) {
@@ -53,7 +53,7 @@ enum class RunPhase { IDLE, CHECKING, WAITING, WARMING, SENDING, SUCCESS, ERROR,
 
 data class ServiceSnapshot(
     val phase: RunPhase = RunPhase.IDLE,
-    val message: String = "Готово к запуску",
+    val message: String = "Готово до запуску",
     val target: Instant? = null,
     val lastServerTime: Instant? = null,
     val lastUpdated: Instant = Instant.now(),

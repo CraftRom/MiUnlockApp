@@ -64,7 +64,7 @@ class UnlockService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return when (intent?.action) {
             ACTION_STOP -> {
-                stopWork("Остановлено пользователем")
+                stopWork("Зупинено користувачем")
                 START_NOT_STICKY
             }
             ACTION_CHECK -> {
@@ -81,7 +81,7 @@ class UnlockService : Service() {
 
     private fun startWork(checkOnly: Boolean = false) {
         resultShown = false
-        startForeground(STATUS_NOTIFICATION_ID, statusNotification("Подготовка…"))
+        startForeground(STATUS_NOTIFICATION_ID, statusNotification("Підготовка…"))
         val previous = runJob
         lateinit var job: Job
         job = scope.launch(start = CoroutineStart.LAZY) {
@@ -93,10 +93,10 @@ class UnlockService : Service() {
                 acquireWakeLock()
                 runCycle(checkOnly)
             } catch (_: CancellationException) {
-                DebugLog.add("Фоновая задача отменена")
+                DebugLog.add("Фонове завдання скасовано")
             } catch (t: Throwable) {
-                val msg = "Ошибка: ${t.message ?: "неизвестная"}"
-                DebugLog.add("Ошибка фоновой задачи: ${t::class.simpleName ?: "неизвестная"}")
+                val msg = "Помилка: ${t.message ?: "невідома"}"
+                DebugLog.add("Помилка фонового завдання: ${t::class.simpleName ?: "невідома"}")
                 publish(RunPhase.ERROR, msg)
                 showResult(false, msg)
             } finally {
@@ -131,9 +131,9 @@ class UnlockService : Service() {
         language = settings.language
         val hasToken = container.unlockStore.deviceToken() != null &&
             container.unlockStore.session().isValid
-        require(settings.credentials.isValid || hasToken) { "Укажите serviceToken и deviceId" }
+        require(settings.credentials.isValid || hasToken) { "Вкажіть serviceToken і deviceId" }
 
-        publish(RunPhase.CHECKING, "Проверяю состояние аккаунта…")
+        publish(RunPhase.CHECKING, "Перевіряю стан акаунта…")
         // После перезагрузки сеть поднимается не сразу — подаче даём запас терпения.
         val status = accountStatus(settings, attempts = if (checkOnly) 6 else 30)
         val statusMessage = status.message
@@ -167,7 +167,7 @@ class UnlockService : Service() {
     private suspend fun submitAtMidnight(settings: UserSettings, previous: Instant?): Instant? {
         var clock = container.timeSync.sync()
         val midnight = SubmitTiming.nextMidnight(clock.now(), previous)
-        publish(RunPhase.WAITING, "Ожидаю окно подачи", midnight)
+        publish(RunPhase.WAITING, "Чекаю на вікно подання", midnight)
 
         // Со вчерашней проверки прошли сутки: сессия и статус могли измениться.
         if (previous != null) {
@@ -178,7 +178,7 @@ class UnlockService : Service() {
                 showResult(status.granted, status.message)
                 return null
             }
-            publish(RunPhase.WAITING, "Ожидаю окно подачи", midnight)
+            publish(RunPhase.WAITING, "Чекаю на вікно подання", midnight)
         }
 
         // Кварц телефона за часы ожидания уходит на сотни миллисекунд, поэтому
@@ -192,7 +192,7 @@ class UnlockService : Service() {
 
         val manualAdvance = if (settings.autoDelay) 0L else settings.delayMs.toLong()
         waitUntil(clock, midnight.minusSeconds(WARM_SECONDS).minusMillis(manualAdvance), midnight)
-        publish(RunPhase.WARMING, "Прогреваю соединение…", midnight)
+        publish(RunPhase.WARMING, "Прогріваю з’єднання…", midnight)
         val rtt = container.api.warmUp(settings.credentials, settings.proxy, timeoutMs = 1_200)
         val advance = when {
             !settings.autoDelay -> settings.delayMs
@@ -200,10 +200,10 @@ class UnlockService : Service() {
             else -> SubmitTiming.DEFAULT_ADVANCE_MS
         }
         val target = midnight.minusMillis(advance.toLong())
-        DebugLog.add("Опережение: $advance мс (${if (settings.autoDelay) "авто" else "вручную"})")
+        DebugLog.add("Випередження: $advance мс (${if (settings.autoDelay) "авто" else "вручну"})")
         // Всё видимое — заранее: между расчётным моментом и запросом не должно
         // быть ни уведомлений, ни журнала.
-        publish(RunPhase.SENDING, "Отправляю заявку…", target)
+        publish(RunPhase.SENDING, "Надсилаю заявку…", target)
 
         var result = try {
             sendAt(clock, target, settings)
@@ -211,37 +211,37 @@ class UnlockService : Service() {
             throw e
         } catch (e: Exception) {
             if (!settings.repeatDaily) throw e
-            DebugLog.error(LogTag.API, "заявка не отправлена: ${e.message}")
-            ApplyResult(CODE_NOT_SENT, "Сетевая ошибка", needsStateCheck = true)
+            DebugLog.error(LogTag.API, "заявку не надіслано: ${e.message}")
+            ApplyResult(CODE_NOT_SENT, "Мережева помилка", needsStateCheck = true)
         }
         if (!result.successful) {
-            DebugLog.add("Первичный ответ Xiaomi: ${result.message}. Проверяю фактический статус аккаунта...")
-            publish(RunPhase.CHECKING, "Проверяю фактический статус аккаунта…", target)
+            DebugLog.add("Перша відповідь Xiaomi: ${result.message}. Перевіряю фактичний статус акаунта...")
+            publish(RunPhase.CHECKING, "Перевіряю фактичний статус акаунта…", target)
             delay(1500)
             try {
                 // Одобрение ловится по всем источникам: Xiaomi часто отвечает
                 // «лимит», а разрешение при этом уже выдано.
                 val after = accountStatus(settings)
                 if (after.granted) {
-                    DebugLog.add("Контрольная проверка: разрешение есть (источник ${after.source})")
+                    DebugLog.add("Контрольна перевірка: дозвіл є (джерело ${after.source})")
                     result = ApplyResult(
                         code = 1,
-                        message = "Доступ успешно получен! (Xiaomi вернул ответ о лимите, но доступ активирован)",
+                        message = "Доступ успішно отримано! (Xiaomi повернула відповідь про ліміт, але доступ активовано)",
                         serverTime = result.serverTime,
                         successful = true,
                     )
                 } else {
-                    DebugLog.add("Контрольная проверка: разрешения нет (${after.message})")
+                    DebugLog.add("Контрольна перевірка: дозволу немає (${after.message})")
                     // Xiaomi не подтвердил заявку — показываем фактический
                     // статус аккаунта, а не своё предположение о причине.
                     if (result.needsStateCheck) {
-                        result = result.copy(message = "Xiaomi не подтвердил заявку. ${after.message}")
+                        result = result.copy(message = "Xiaomi не підтвердила заявку. ${after.message}")
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                DebugLog.warn(LogTag.API, "контрольная проверка не удалась: ${e.message}")
+                DebugLog.warn(LogTag.API, "контрольна перевірка не вдалася: ${e.message}")
             }
         }
 
@@ -265,7 +265,7 @@ class UnlockService : Service() {
         while (true) {
             val leftMs = clock.nanosUntil(moment) / 1_000_000
             if (leftMs <= 0) return
-            updateForeground("До отправки: ${formatCountdown(clock.nanosUntil(midnight) / 1_000_000)}")
+            updateForeground("До надсилання: ${formatCountdown(clock.nanosUntil(midnight) / 1_000_000)}")
             delay(minOf(leftMs, if (leftMs > 60_000) 10_000L else 1_000L))
         }
     }
@@ -295,11 +295,11 @@ class UnlockService : Service() {
                 while (true) {
                     try {
                         val result = container.api.executeApply(current)
-                        DebugLog.add("Заявка отправлена с отклонением $lateMicros мкс от расчёта, попытка $attempt")
+                        DebugLog.add("Заявку надіслано з відхиленням $lateMicros мкс від розрахунку, спроба $attempt")
                         return@withContext result
                     } catch (e: Exception) {
                         if (attempt >= SEND_ATTEMPTS) throw e
-                        DebugLog.warn(LogTag.API, "попытка $attempt не прошла: ${e.message}")
+                        DebugLog.warn(LogTag.API, "спроба $attempt не вдалася: ${e.message}")
                         // Квота уходит за секунды: паузы короткие.
                         // Не delay: поток с поднятым приоритетом должен остаться тем же.
                         Thread.sleep(150L * attempt)
@@ -308,7 +308,7 @@ class UnlockService : Service() {
                     }
                 }
                 @Suppress("UNREACHABLE_CODE")
-                error("недостижимо")
+                error("недосяжно")
             } finally {
                 Process.setThreadPriority(priority)
             }
@@ -333,7 +333,7 @@ class UnlockService : Service() {
         val usable = if (saved != null && saved.uid.isNotBlank() && session.isValid &&
             saved.uid != session.userId
         ) {
-            DebugLog.add("токен от uid ${saved.uid}, сессия ${session.userId} — беру Mi Community")
+            DebugLog.add("токен від uid ${saved.uid}, сесія ${session.userId} — беру Mi Community")
             null
         } else {
             saved
@@ -358,11 +358,11 @@ class UnlockService : Service() {
                 throw e
             } catch (t: Throwable) {
                 last = t
-                publish(RunPhase.CHECKING, "Сетевая попытка $attempt/$attempts…", attempt = attempt)
+                publish(RunPhase.CHECKING, "Мережева спроба $attempt/$attempts…", attempt = attempt)
                 delay((attempt * 1_000L).coerceAtMost(5_000L))
             }
         }
-        throw last ?: IllegalStateException("Сетевая ошибка")
+        throw last ?: IllegalStateException("Мережева помилка")
     }
 
     private fun publish(
@@ -374,7 +374,7 @@ class UnlockService : Service() {
         retryLater: Boolean = false,
     ) {
         _snapshot.value = ServiceSnapshot(phase, message, target, serverTime, Instant.now(), attempt, retryLater)
-        DebugLog.add("Сервис: ${phase.name} - $message")
+        DebugLog.add("Сервіс: ${phase.name} - $message")
         updateForeground(message)
     }
 
@@ -390,8 +390,8 @@ class UnlockService : Service() {
 
     private fun statusNotification(text: String) = NotificationCompat.Builder(this, STATUS_CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle(if (statusNotificationsEnabled) t("Mi Unlock работает", "Mi Unlock is running", "Mi Unlock 正在运行") else "Mi Unlock")
-        .setContentText(if (statusNotificationsEnabled) notificationMessage(text) else t("Фоновая задача активна", "Background task is active", "后台任务运行中"))
+        .setContentTitle(if (statusNotificationsEnabled) t("Mi Unlock працює", "Mi Unlock is running", "Mi Unlock 正在运行") else "Mi Unlock")
+        .setContentText(if (statusNotificationsEnabled) notificationMessage(text) else t("Фонове завдання активне", "Background task is active", "后台任务运行中"))
         .setOnlyAlertOnce(true)
         .setOngoing(true)
         .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -399,7 +399,7 @@ class UnlockService : Service() {
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setContentIntent(openAppIntent())
         .apply {
-            if (statusNotificationsEnabled) addAction(0, t("Остановить", "Stop", "停止"), stopIntent())
+            if (statusNotificationsEnabled) addAction(0, t("Зупинити", "Stop", "停止"), stopIntent())
         }
         .build()
 
@@ -414,7 +414,7 @@ class UnlockService : Service() {
 
     private fun statusIndicatorNotification(text: String) = NotificationCompat.Builder(this, STATUS_INDICATOR_CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle(t("MiUnlockApp — ожидание запроса", "MiUnlockApp — waiting to send", "MiUnlockApp — 等待发送申请"))
+        .setContentTitle(t("MiUnlockApp — очікування запиту", "MiUnlockApp — waiting to send", "MiUnlockApp — 等待发送申请"))
         .setContentText(notificationMessage(text))
         .setOnlyAlertOnce(true)
         .setSilent(true)
@@ -422,7 +422,7 @@ class UnlockService : Service() {
         .setAutoCancel(false)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setContentIntent(openAppIntent())
-        .addAction(0, t("Остановить", "Stop", "停止"), stopIntent())
+        .addAction(0, t("Зупинити", "Stop", "停止"), stopIntent())
         .build()
 
     /** @param final false — работа продолжается завтра, статусное уведомление не трогаем. */
@@ -433,7 +433,7 @@ class UnlockService : Service() {
         val detail = if (server == null) notificationMessage(message) else "${notificationMessage(message)} · ${t("сервер", "server", "服务器时间")}: $server GMT+8"
         val notification = NotificationCompat.Builder(this, RESULT_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (success) t("Готово — заявка принята", "Done — application accepted", "完成 — 申请已通过") else t("Результат заявки", "Application result", "申请结果"))
+            .setContentTitle(if (success) t("Готово — заявку прийнято", "Done — application accepted", "完成 — 申请已通过") else t("Результат заявки", "Application result", "申请结果"))
             .setContentText(detail)
             .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
             .setAutoCancel(true)
@@ -452,163 +452,163 @@ class UnlockService : Service() {
         }
     }
 
-    private fun t(ru: String, en: String, zh: String = en) = pickLang(language, ru, en, zh)
+    private fun t(uk: String, en: String, zh: String = en) = pickLang(language, uk, en, zh)
 
     private fun notificationMessage(message: String): String {
         if (language == "zh") return notificationMessageZh(message)
         if (language != "en") return message
-        if (message.contains(". Смещение: ")) {
-            val (status, measurement) = message.split(". Смещение: ", limit = 2)
+        if (message.contains(". Випередження: ")) {
+            val (status, measurement) = message.split(". Випередження: ", limit = 2)
             return buildString {
                 append(notificationMessage(status))
                 append(". Advance: ")
-                append(measurement.replace("средний RTT", "average RTT").replace("мс", "ms"))
+                append(measurement.replace("середній RTT", "average RTT").replace("мс", "ms"))
             }
         }
         return when {
-            message.startsWith("🎉 РАЗРЕШЕНИЕ ЕСТЬ! Доступ выдан до ") ->
-                "🎉 PERMISSION GRANTED! Access granted until ${message.removePrefix("🎉 РАЗРЕШЕНИЕ ЕСТЬ! Доступ выдан до ")}"
-            message.startsWith("🎉 РАЗРЕШЕНИЕ ЕСТЬ! Доступ к разблокировке выдан до ") ->
-                "🎉 PERMISSION GRANTED! Unlock access granted until ${message.removePrefix("🎉 РАЗРЕШЕНИЕ ЕСТЬ! Доступ к разблокировке выдан до ")}"
-            message.startsWith("🎉 РАЗРЕШЕНИЕ ЕСТЬ! ") ->
-                "🎉 PERMISSION GRANTED! ${notificationMessage(message.removePrefix("🎉 РАЗРЕШЕНИЕ ЕСТЬ! "))}"
+            message.startsWith("🎉 ДОЗВІЛ Є! Доступ видано до ") ->
+                "🎉 PERMISSION GRANTED! Access granted until ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ видано до ")}"
+            message.startsWith("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ") ->
+                "🎉 PERMISSION GRANTED! Unlock access granted until ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ")}"
+            message.startsWith("🎉 ДОЗВІЛ Є! ") ->
+                "🎉 PERMISSION GRANTED! ${notificationMessage(message.removePrefix("🎉 ДОЗВІЛ Є! "))}"
 
-            message == "📋 Заявка не подана — можно подавать" ->
+            message == "📋 Заявку не подано — можна подавати" ->
                 "📋 No application yet — you can apply"
 
-            message == "⛔ Аккаунт создан менее 30 дней назад" ->
+            message == "⛔ Акаунт створено менше 30 днів тому" ->
                 "⛔ The account was created less than 30 days ago"
-            message.startsWith("⛔ Ошибка аккаунта. Повторите после ") ->
-                "⛔ Account error. Retry after ${message.removePrefix("⛔ Ошибка аккаунта. Повторите после ")}"
+            message.startsWith("⛔ Помилка акаунта. Повторіть після ") ->
+                "⛔ Account error. Retry after ${message.removePrefix("⛔ Помилка акаунта. Повторіть після ")}"
 
-            message.startsWith("Доступ к разблокировке уже получен до ") ->
-                "Unlock access is already available until ${message.removePrefix("Доступ к разблокировке уже получен до ")}"
-            message.startsWith("Ошибка аккаунта. Повторите после ") ->
-                "Account error. Retry after ${message.removePrefix("Ошибка аккаунта. Повторите после ")}"
-            message.startsWith("Лимит заявок исчерпан. Повторите после ") ->
-                "Application limit reached. Retry after ${message.removePrefix("Лимит заявок исчерпан. Повторите после ")}"
-            message.startsWith("Ошибка проверки: ") ->
-                "Check failed: ${message.removePrefix("Ошибка проверки: ")}"
-            message.startsWith("Ошибка прокси: ") ->
-                "Proxy error: ${message.removePrefix("Ошибка прокси: ")}"
+            message.startsWith("Доступ до розблокування вже отримано до ") ->
+                "Unlock access is already available until ${message.removePrefix("Доступ до розблокування вже отримано до ")}"
+            message.startsWith("Помилка акаунта. Повторіть після ") ->
+                "Account error. Retry after ${message.removePrefix("Помилка акаунта. Повторіть після ")}"
+            message.startsWith("Ліміт заявок вичерпано. Повторіть після ") ->
+                "Application limit reached. Retry after ${message.removePrefix("Ліміт заявок вичерпано. Повторіть після ")}"
+            message.startsWith("Помилка перевірки: ") ->
+                "Check failed: ${message.removePrefix("Помилка перевірки: ")}"
+            message.startsWith("Помилка проксі: ") ->
+                "Proxy error: ${message.removePrefix("Помилка проксі: ")}"
             message.startsWith("Повторю завтра. ") ->
                 "Will retry tomorrow. ${notificationMessage(message.removePrefix("Повторю завтра. "))}"
-            message.startsWith("До отправки: ") ->
-                "Until sending: ${message.removePrefix("До отправки: ")}"
-            message.startsWith("Сетевая попытка ") ->
-                "Network attempt ${message.removePrefix("Сетевая попытка ")}"
-            message.startsWith("Ошибка: ") ->
-                "Error: ${message.removePrefix("Ошибка: ")}"
+            message.startsWith("До надсилання: ") ->
+                "Until sending: ${message.removePrefix("До надсилання: ")}"
+            message.startsWith("Мережева спроба ") ->
+                "Network attempt ${message.removePrefix("Мережева спроба ")}"
+            message.startsWith("Помилка: ") ->
+                "Error: ${message.removePrefix("Помилка: ")}"
 
-            message == "Подготовка…" -> "Preparing…"
-            message == "Готово к запуску" -> "Ready to start"
-            message == "Проверяю состояние аккаунта…" -> "Checking account status…"
-            message == "Проверяю фактический статус аккаунта…" -> "Checking actual account status…"
-            message == "Ожидаю окно подачи" -> "Waiting for submission window"
-            message == "Прогреваю соединение…" -> "Warming up connection…"
-            message == "Отправляю заявку…" -> "Submitting application…"
-            message == "Остановлено" -> "Stopped"
-            message == "Остановлено пользователем" -> "Stopped by user"
-            message == "Сетевая ошибка" -> "Network error"
-            message == "Данные сохранены локально" -> "Data saved locally"
-            message == "Сначала укажите serviceToken и deviceId" -> "Enter serviceToken and deviceId first"
-            message == "Сначала укажите данные аккаунта" -> "Enter account details first"
-            message == "Можно подать заявку" -> "You can submit an application"
-            message == "Аккаунт создан менее 30 дней назад" -> "The account was created less than 30 days ago"
-            message == "Заявка успешно подана" -> "Application submitted successfully"
-            message == "Доступ успешно получен! (Xiaomi вернул ответ о лимите, но доступ активирован)" -> "Access granted! (Xiaomi returned quota error, but access is active)"
-            message == "Xiaomi не подтвердил заявку явно. Проверяю статус аккаунта…" -> "Xiaomi did not confirm the application explicitly. Checking account status…"
-            message.startsWith("Xiaomi не подтвердил заявку. Статус аккаунта: ") ->
+            message == "Підготовка…" -> "Preparing…"
+            message == "Готово до запуску" -> "Ready to start"
+            message == "Перевіряю стан акаунта…" -> "Checking account status…"
+            message == "Перевіряю фактичний статус акаунта…" -> "Checking actual account status…"
+            message == "Чекаю на вікно подання" -> "Waiting for submission window"
+            message == "Прогріваю з’єднання…" -> "Warming up connection…"
+            message == "Надсилаю заявку…" -> "Submitting application…"
+            message == "Зупинено" -> "Stopped"
+            message == "Зупинено користувачем" -> "Stopped by user"
+            message == "Мережева помилка" -> "Network error"
+            message == "Дані збережено локально" -> "Data saved locally"
+            message == "Спочатку вкажіть serviceToken і deviceId" -> "Enter serviceToken and deviceId first"
+            message == "Спочатку вкажіть дані акаунта" -> "Enter account details first"
+            message == "Можна подати заявку" -> "You can submit an application"
+            message == "Акаунт створено менше 30 днів тому" -> "The account was created less than 30 days ago"
+            message == "Заявку успішно подано" -> "Application submitted successfully"
+            message == "Доступ успішно отримано! (Xiaomi повернула відповідь про ліміт, але доступ активовано)" -> "Access granted! (Xiaomi returned quota error, but access is active)"
+            message == "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…" -> "Xiaomi did not confirm the application explicitly. Checking account status…"
+            message.startsWith("Xiaomi не підтвердила заявку. Статус акаунта: ") ->
                 "Xiaomi did not confirm the application. Account status: " +
-                    message.removePrefix("Xiaomi не подтвердил заявку. Статус аккаунта: ")
-            message.startsWith("Xiaomi не назвал результат (") ->
-                "Xiaomi did not report a result (${message.removePrefix("Xiaomi не назвал результат (").substringBefore(")")}). Checking account status…"
-            message.startsWith("Xiaomi вернул незнакомый статус (") ->
-                "Xiaomi returned an unknown status (${message.removePrefix("Xiaomi вернул незнакомый статус (").substringBefore(")")}). Check the application in Mi Community"
-            message == "Пустой ответ сервера" -> "Empty server response"
-            message == "Неизвестный ответ Xiaomi" -> "Unknown Xiaomi response"
+                    message.removePrefix("Xiaomi не підтвердила заявку. Статус акаунта: ")
+            message.startsWith("Xiaomi не назвала результат (") ->
+                "Xiaomi did not report a result (${message.removePrefix("Xiaomi не назвала результат (").substringBefore(")")}). Checking account status…"
+            message.startsWith("Xiaomi повернула незнайомий статус (") ->
+                "Xiaomi returned an unknown status (${message.removePrefix("Xiaomi повернула незнайомий статус (").substringBefore(")")}). Check the application in Mi Community"
+            message == "Порожня відповідь сервера" -> "Empty server response"
+            message == "Невідома відповідь Xiaomi" -> "Unknown Xiaomi response"
             else -> message
         }
     }
 
     private fun notificationMessageZh(message: String): String {
-        if (message.contains(". Смещение: ")) {
-            val (status, measurement) = message.split(". Смещение: ", limit = 2)
+        if (message.contains(". Випередження: ")) {
+            val (status, measurement) = message.split(". Випередження: ", limit = 2)
             return buildString {
                 append(notificationMessageZh(status))
                 append("。提前量：")
-                append(measurement.replace("средний RTT", "平均 RTT").replace("мс", "ms"))
+                append(measurement.replace("середній RTT", "平均 RTT").replace("мс", "ms"))
             }
         }
         return when {
-            message.startsWith("⏳ Разрешение есть, осталось ") ->
-                "⏳ 已获解锁资格，还需等待 ${message.removePrefix("⏳ Разрешение есть, осталось ").replace(" ч", " 小时")}"
-            message == "🎉 РАЗРЕШЕНИЕ ЕСТЬ — можно разблокировать" ->
+            message.startsWith("⏳ Дозвіл є, залишилося ") ->
+                "⏳ 已获解锁资格，还需等待 ${message.removePrefix("⏳ Дозвіл є, залишилося ").replace(" год", " 小时")}"
+            message == "🎉 ДОЗВІЛ Є — можна розблокувати" ->
                 "🎉 已获解锁资格 — 可以开始解锁"
-            message.startsWith("🎉 РАЗРЕШЕНИЕ ЕСТЬ! Доступ выдан до ") ->
-                "🎉 已获解锁资格！有效期至 ${message.removePrefix("🎉 РАЗРЕШЕНИЕ ЕСТЬ! Доступ выдан до ")}"
-            message.startsWith("🎉 РАЗРЕШЕНИЕ ЕСТЬ! Доступ к разблокировке выдан до ") ->
-                "🎉 已获解锁资格！解锁权限有效期至 ${message.removePrefix("🎉 РАЗРЕШЕНИЕ ЕСТЬ! Доступ к разблокировке выдан до ")}"
-            message.startsWith("🎉 РАЗРЕШЕНИЕ ЕСТЬ! ") ->
-                "🎉 已获解锁资格！${notificationMessageZh(message.removePrefix("🎉 РАЗРЕШЕНИЕ ЕСТЬ! "))}"
+            message.startsWith("🎉 ДОЗВІЛ Є! Доступ видано до ") ->
+                "🎉 已获解锁资格！有效期至 ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ видано до ")}"
+            message.startsWith("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ") ->
+                "🎉 已获解锁资格！解锁权限有效期至 ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ")}"
+            message.startsWith("🎉 ДОЗВІЛ Є! ") ->
+                "🎉 已获解锁资格！${notificationMessageZh(message.removePrefix("🎉 ДОЗВІЛ Є! "))}"
 
-            message == "📋 Заявка не подана — можно подавать" ->
+            message == "📋 Заявку не подано — можна подавати" ->
                 "📋 尚未提交申请 — 可以申请"
 
-            message == "⛔ Аккаунт создан менее 30 дней назад" ->
+            message == "⛔ Акаунт створено менше 30 днів тому" ->
                 "⛔ 账号注册时间不足 30 天"
-            message.startsWith("⛔ Ошибка аккаунта. Повторите после ") ->
-                "⛔ 账号受限，请在 ${message.removePrefix("⛔ Ошибка аккаунта. Повторите после ")} 后重试"
+            message.startsWith("⛔ Помилка акаунта. Повторіть після ") ->
+                "⛔ 账号受限，请在 ${message.removePrefix("⛔ Помилка акаунта. Повторіть після ")} 后重试"
 
-            message.startsWith("Доступ к разблокировке уже получен до ") ->
-                "已获得解锁资格，有效期至 ${message.removePrefix("Доступ к разблокировке уже получен до ")}"
-            message.startsWith("Ошибка аккаунта. Повторите после ") ->
-                "账号受限，请在 ${message.removePrefix("Ошибка аккаунта. Повторите после ")} 后重试"
-            message.startsWith("Лимит заявок исчерпан. Повторите после ") ->
-                "今日申请名额已满，请在 ${message.removePrefix("Лимит заявок исчерпан. Повторите после ")} 后重试"
-            message.startsWith("Ошибка проверки: ") ->
-                "检查失败：${message.removePrefix("Ошибка проверки: ")}"
-            message.startsWith("Ошибка прокси: ") ->
-                "代理错误：${message.removePrefix("Ошибка прокси: ")}"
+            message.startsWith("Доступ до розблокування вже отримано до ") ->
+                "已获得解锁资格，有效期至 ${message.removePrefix("Доступ до розблокування вже отримано до ")}"
+            message.startsWith("Помилка акаунта. Повторіть після ") ->
+                "账号受限，请在 ${message.removePrefix("Помилка акаунта. Повторіть після ")} 后重试"
+            message.startsWith("Ліміт заявок вичерпано. Повторіть після ") ->
+                "今日申请名额已满，请在 ${message.removePrefix("Ліміт заявок вичерпано. Повторіть після ")} 后重试"
+            message.startsWith("Помилка перевірки: ") ->
+                "检查失败：${message.removePrefix("Помилка перевірки: ")}"
+            message.startsWith("Помилка проксі: ") ->
+                "代理错误：${message.removePrefix("Помилка проксі: ")}"
             message.startsWith("Повторю завтра. ") ->
                 "明天将再次尝试。${notificationMessageZh(message.removePrefix("Повторю завтра. "))}"
-            message.startsWith("До отправки: ") ->
-                "距发送还有：${message.removePrefix("До отправки: ")}"
-            message.startsWith("Сетевая попытка ") ->
-                "网络重试 ${message.removePrefix("Сетевая попытка ")}"
-            message.startsWith("Ошибка: ") ->
-                "错误：${message.removePrefix("Ошибка: ")}"
+            message.startsWith("До надсилання: ") ->
+                "距发送还有：${message.removePrefix("До надсилання: ")}"
+            message.startsWith("Мережева спроба ") ->
+                "网络重试 ${message.removePrefix("Мережева спроба ")}"
+            message.startsWith("Помилка: ") ->
+                "错误：${message.removePrefix("Помилка: ")}"
 
-            message == "Подготовка…" -> "准备中…"
-            message == "Готово к запуску" -> "准备就绪"
-            message == "Проверяю состояние аккаунта…" -> "正在检查账号状态…"
-            message == "Проверяю фактический статус аккаунта…" -> "正在复查实际账号状态…"
-            message == "Ожидаю окно подачи" -> "正在等待申请窗口"
-            message == "Прогреваю соединение…" -> "正在预热连接…"
-            message == "Отправляю заявку…" -> "正在提交申请…"
-            message == "Остановлено" -> "已停止"
-            message == "Остановлено пользователем" -> "用户已停止"
-            message == "Сетевая ошибка" -> "网络错误"
-            message == "Данные сохранены локально" -> "数据已保存在本地"
-            message == "Сначала укажите serviceToken и deviceId" -> "请先填写 serviceToken 和 deviceId"
-            message == "Сначала укажите данные аккаунта" -> "请先登录小米账号"
-            message == "Можно подать заявку" -> "可以提交申请"
-            message == "Аккаунт создан менее 30 дней назад" -> "账号注册时间不足 30 天"
-            message == "Заявка успешно подана" -> "解锁申请提交成功"
-            message == "Доступ успешно получен! (Xiaomi вернул ответ о лимите, но доступ активирован)" -> "已成功获得解锁资格！（小米返回名额提示，但权限已激活）"
-            message == "Xiaomi не подтвердил заявку явно. Проверяю статус аккаунта…" -> "小米未明确确认申请，正在检查账号状态…"
-            message.startsWith("Xiaomi не подтвердил заявку. Статус аккаунта: ") ->
+            message == "Підготовка…" -> "准备中…"
+            message == "Готово до запуску" -> "准备就绪"
+            message == "Перевіряю стан акаунта…" -> "正在检查账号状态…"
+            message == "Перевіряю фактичний статус акаунта…" -> "正在复查实际账号状态…"
+            message == "Чекаю на вікно подання" -> "正在等待申请窗口"
+            message == "Прогріваю з’єднання…" -> "正在预热连接…"
+            message == "Надсилаю заявку…" -> "正在提交申请…"
+            message == "Зупинено" -> "已停止"
+            message == "Зупинено користувачем" -> "用户已停止"
+            message == "Мережева помилка" -> "网络错误"
+            message == "Дані збережено локально" -> "数据已保存在本地"
+            message == "Спочатку вкажіть serviceToken і deviceId" -> "请先填写 serviceToken 和 deviceId"
+            message == "Спочатку вкажіть дані акаунта" -> "请先登录小米账号"
+            message == "Можна подати заявку" -> "可以提交申请"
+            message == "Акаунт створено менше 30 днів тому" -> "账号注册时间不足 30 天"
+            message == "Заявку успішно подано" -> "解锁申请提交成功"
+            message == "Доступ успішно отримано! (Xiaomi повернула відповідь про ліміт, але доступ активовано)" -> "已成功获得解锁资格！（小米返回名额提示，但权限已激活）"
+            message == "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…" -> "小米未明确确认申请，正在检查账号状态…"
+            message.startsWith("Xiaomi не підтвердила заявку. Статус акаунта: ") ->
                 "小米未确认申请。账号状态：" +
-                    notificationMessageZh(message.removePrefix("Xiaomi не подтвердил заявку. Статус аккаунта: "))
-            message.startsWith("Xiaomi не подтвердил заявку. ") ->
+                    notificationMessageZh(message.removePrefix("Xiaomi не підтвердила заявку. Статус акаунта: "))
+            message.startsWith("Xiaomi не підтвердила заявку. ") ->
                 "小米未确认申请。" +
-                    notificationMessageZh(message.removePrefix("Xiaomi не подтвердил заявку. "))
-            message.startsWith("Xiaomi не назвал результат (") ->
-                "小米未返回明确结果（${message.removePrefix("Xiaomi не назвал результат (").substringBefore(")")}），正在复查账号状态…"
-            message.startsWith("Xiaomi вернул незнакомый статус (") ->
-                "小米返回未知状态（${message.removePrefix("Xiaomi вернул незнакомый статус (").substringBefore(")")}），请在小米社区查看申请结果"
-            message == "Пустой ответ сервера" -> "服务器返回空响应"
-            message == "Неизвестный ответ Xiaomi" -> "未知的小米服务器响应"
+                    notificationMessageZh(message.removePrefix("Xiaomi не підтвердила заявку. "))
+            message.startsWith("Xiaomi не назвала результат (") ->
+                "小米未返回明确结果（${message.removePrefix("Xiaomi не назвала результат (").substringBefore(")")}），正在复查账号状态…"
+            message.startsWith("Xiaomi повернула незнайомий статус (") ->
+                "小米返回未知状态（${message.removePrefix("Xiaomi повернула незнайомий статус (").substringBefore(")")}），请在小米社区查看申请结果"
+            message == "Порожня відповідь сервера" -> "服务器返回空响应"
+            message == "Невідома відповідь Xiaomi" -> "未知的小米服务器响应"
             else -> message
         }
     }

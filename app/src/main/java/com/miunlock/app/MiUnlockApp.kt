@@ -36,7 +36,7 @@ class MiUnlockApp : Application() {
                 val report = DebugLog.exportText() +
                     "\n--- crash ---\n${thread.name}\n" + error.stackTraceToString()
                 crashFile().writeText(report)
-            }.onFailure { Log.e("MiUnlockApp", "не удалось сохранить отчёт о падении", it) }
+            }.onFailure { Log.e("MiUnlockApp", "не вдалося зберегти звіт про збій", it) }
             previous?.uncaughtException(thread, error)
         }
     }
@@ -51,7 +51,7 @@ class MiUnlockApp : Application() {
             DebugLog.add(
                 LogLevel.ERROR,
                 LogTag.APP,
-                "прошлый запуск завершился падением:\n${text.takeLast(4000)}",
+                "попередній запуск завершився збоєм:\n${text.takeLast(4000)}",
             )
         }
     }

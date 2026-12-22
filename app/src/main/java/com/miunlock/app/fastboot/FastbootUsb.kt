@@ -152,28 +152,28 @@ class FastbootUsb(private val context: Context) {
         }
 
         val intf = chosen ?: return Result.failure(
-            IllegalStateException("не найдены bulk-эндпоинты fastboot").also {
-                DebugLog.error(LogTag.USB, "open: нет bulk-эндпоинтов ни в одном интерфейсе")
+            IllegalStateException("не знайдено bulk-ендпоінтів fastboot").also {
+                DebugLog.error(LogTag.USB, "open: немає bulk-ендпоінтів у жодному інтерфейсі")
             },
         )
         DebugLog.trace(
             LogTag.USB,
-            "open: интерфейс #${intf.id} ${"%02X/%02X/%02X".format(
+            "open: інтерфейс #${intf.id} ${"%02X/%02X/%02X".format(
                 intf.interfaceClass, intf.interfaceSubclass, intf.interfaceProtocol,
             )} IN=${inEp?.address} OUT=${outEp?.address} " +
                 "maxPacket IN=${inEp?.maxPacketSize} OUT=${outEp?.maxPacketSize}",
         )
         val conn = usb.openDevice(dev) ?: return Result.failure(
-            IllegalStateException("не удалось открыть устройство").also {
-                DebugLog.error(LogTag.USB, "open: openDevice вернул null")
+            IllegalStateException("не вдалося відкрити пристрій").also {
+                DebugLog.error(LogTag.USB, "open: openDevice повернув null")
             },
         )
         if (!conn.claimInterface(intf, true)) {
             conn.close()
-            DebugLog.error(LogTag.USB, "open: claimInterface отклонён — интерфейс занят")
-            return Result.failure(IllegalStateException("интерфейс занят другим приложением"))
+            DebugLog.error(LogTag.USB, "open: claimInterface відхилено — інтерфейс зайнятий")
+            return Result.failure(IllegalStateException("інтерфейс зайнятий іншим застосунком"))
         }
-        DebugLog.trace(LogTag.USB, "open: интерфейс захвачен, fd=${conn.fileDescriptor}")
+        DebugLog.trace(LogTag.USB, "open: інтерфейс захоплено, fd=${conn.fileDescriptor}")
         connection = conn
         iface = intf
         epIn = inEp
@@ -194,34 +194,34 @@ class FastbootUsb(private val context: Context) {
 
     /** Отправляет команду и читает ответ до финального OKAY/FAIL. */
     fun execute(command: String, timeoutMs: Int = TIMEOUT_CMD): Result<FastbootResult> {
-        val conn = connection ?: return Result.failure(IllegalStateException("устройство не открыто"))
-        val out = epOut ?: return Result.failure(IllegalStateException("нет OUT-эндпоинта"))
+        val conn = connection ?: return Result.failure(IllegalStateException("пристрій не відкрито"))
+        val out = epOut ?: return Result.failure(IllegalStateException("немає OUT-ендпоінта"))
         val cmd = runCatching { FastbootCodec.buildCommand(command) }.getOrElse { return Result.failure(it) }
         DebugLog.trace(LogTag.FASTBOOT, "→ $command")
         val sent = conn.bulkTransfer(out, cmd, cmd.size, timeoutMs)
         if (sent != cmd.size) {
-            DebugLog.error(LogTag.FASTBOOT, "→ $command: запись не прошла, $sent из ${cmd.size}")
-            return Result.failure(CommandNotSentException("команда не отправлена: $sent из ${cmd.size}"))
+            DebugLog.error(LogTag.FASTBOOT, "→ $command: запис не пройшов, $sent із ${cmd.size}")
+            return Result.failure(CommandNotSentException("команду не надіслано: $sent із ${cmd.size}"))
         }
         return readUntilFinal(timeoutMs)
     }
 
     /** Читает кадры, копит INFO, возвращает финальный. */
     fun readUntilFinal(timeoutMs: Int = TIMEOUT_CMD): Result<FastbootResult> {
-        val conn = connection ?: return Result.failure(IllegalStateException("устройство не открыто"))
-        val input = epIn ?: return Result.failure(IllegalStateException("нет IN-эндпоинта"))
+        val conn = connection ?: return Result.failure(IllegalStateException("пристрій не відкрито"))
+        val input = epIn ?: return Result.failure(IllegalStateException("немає IN-ендпоінта"))
         val buffer = ByteArray(BUFFER)
         val info = mutableListOf<String>()
 
         while (true) {
             val len = conn.bulkTransfer(input, buffer, buffer.size, timeoutMs)
             if (len < 0) {
-                DebugLog.error(LogTag.FASTBOOT, "← нет ответа за ${timeoutMs} мс")
-                return Result.failure(IllegalStateException("нет ответа от загрузчика"))
+                DebugLog.error(LogTag.FASTBOOT, "← немає відповіді за ${timeoutMs} мс")
+                return Result.failure(IllegalStateException("немає відповіді від завантажувача"))
             }
             if (len < 4) {
-                DebugLog.error(LogTag.FASTBOOT, "← битый кадр: $len байт ${hex(buffer, len)}")
-                return Result.failure(IllegalStateException("битый кадр: $len байт"))
+                DebugLog.error(LogTag.FASTBOOT, "← пошкоджений кадр: $len байт ${hex(buffer, len)}")
+                return Result.failure(IllegalStateException("пошкоджений кадр: $len байт"))
             }
             DebugLog.trace(LogTag.FASTBOOT, "← $len байт: ${preview(buffer, len)}")
             when (val frame = FastbootCodec.parseFrame(buffer, len)) {
@@ -245,8 +245,8 @@ class FastbootUsb(private val context: Context) {
 
     /** Передаёт данные после ответа DATA. */
     fun sendData(data: ByteArray, timeoutMs: Int = TIMEOUT_DATA): Result<Unit> {
-        val conn = connection ?: return Result.failure(IllegalStateException("устройство не открыто"))
-        val out = epOut ?: return Result.failure(IllegalStateException("нет OUT-эндпоинта"))
+        val conn = connection ?: return Result.failure(IllegalStateException("пристрій не відкрито"))
+        val out = epOut ?: return Result.failure(IllegalStateException("немає OUT-ендпоінта"))
         var offset = 0
         while (offset < data.size) {
             val count = minOf(CHUNK, data.size - offset)
@@ -255,14 +255,14 @@ class FastbootUsb(private val context: Context) {
             if (sent != count) {
                 DebugLog.error(
                     LogTag.FASTBOOT,
-                    "→ данные: обрыв на смещении $offset, отправлено $sent из $count",
+                    "→ дані: обрив на зміщенні $offset, надіслано $sent із $count",
                 )
-                return Result.failure(IllegalStateException("данные оборваны на $offset: $sent из $count"))
+                return Result.failure(IllegalStateException("дані обірвано на $offset: $sent із $count"))
             }
             offset += count
-            DebugLog.trace(LogTag.FASTBOOT, "→ данные: $offset из ${data.size}")
+            DebugLog.trace(LogTag.FASTBOOT, "→ дані: $offset із ${data.size}")
         }
-        DebugLog.trace(LogTag.FASTBOOT, "→ данные переданы целиком: ${data.size} байт")
+        DebugLog.trace(LogTag.FASTBOOT, "→ дані передано повністю: ${data.size} байт")
         return Result.success(Unit)
     }
 
@@ -296,7 +296,7 @@ class FastbootUsb(private val context: Context) {
     /** Все USB-устройства с интерфейсами — в журнал, когда fastboot не нашёлся. */
     fun allDevicesDiagnostics(): String {
         val list = usb.deviceList?.values.orEmpty()
-        if (list.isEmpty()) return "USB: устройств не видно вообще"
+        if (list.isEmpty()) return "USB: пристроїв не видно взагалі"
         return list.joinToString(" || ") { dev ->
             buildString {
                 append("USB %04X:%04X".format(dev.vendorId, dev.productId))

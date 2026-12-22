@@ -23,7 +23,7 @@ class XiaomiApiTest {
         """.trimIndent())
         val result = api.parseState(json)
         assertEquals(1, result.code)
-        assertTrue(result.message.contains("уже получен"))
+        assertTrue(result.message.contains("вже отримано"))
     }
 
     @Test
@@ -62,7 +62,7 @@ class XiaomiApiTest {
         val result = api.parseApply(json)
         assertEquals(3, result.code)
         assertFalse(result.successful)
-        assertTrue(result.message.contains("Лимит заявок исчерпан"))
+        assertTrue(result.message.contains("Ліміт заявок вичерпано"))
     }
 
     @Test
@@ -79,7 +79,7 @@ class XiaomiApiTest {
         val result = api.parseApply(json)
         assertEquals(1, result.code)
         assertTrue(result.successful)
-        assertEquals("Заявка успешно подана", result.message)
+        assertEquals("Заявку успішно подано", result.message)
     }
 
     /** 100003 — не отказ: Xiaomi не подтвердил и не отказал, правду даст статус. */
@@ -90,7 +90,7 @@ class XiaomiApiTest {
         assertEquals(7, result.code)
         assertFalse(result.successful)
         assertTrue(result.needsStateCheck)
-        assertTrue(result.message.contains("не подтвердил"))
+        assertTrue(result.message.contains("не підтвердила"))
     }
 
     /** Незнакомый apply_result нельзя называть отказом — только «проверяю статус». */
@@ -129,7 +129,7 @@ class XiaomiApiTest {
         val json = JSONObject("""{"code": 0, "data": {"is_pass": 4, "button_state": 3}}""")
         val result = api.parseState(json)
         assertEquals(4, result.code)
-        assertTrue(result.message.contains("менее 30 дней"))
+        assertTrue(result.message.contains("менше 30 днів"))
     }
 
     /** Незнакомое сочетание — это не «аккаунт молодой», а именно незнакомый статус. */

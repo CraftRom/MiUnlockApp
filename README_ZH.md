@@ -5,7 +5,7 @@
 **用于申请小米 Bootloader 解锁资格并直接通过手机完成解锁的工具。**
 
 [![English](https://img.shields.io/badge/README-English-ff6900)](README.md)
-[![Русский](https://img.shields.io/badge/README-%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-ff6900)](README_RU.md)
+[![Українська](https://img.shields.io/badge/README-%D0%A3%D0%BA%D1%80%D0%B0%D1%97%D0%BD%D1%81%D1%8C%D0%BA%D0%B0-ff6900)](README_UK.md)
 [![版本](https://img.shields.io/badge/%E7%89%88%E6%9C%AC-1.5-ff6900)](https://github.com/Matvel007/MiUnlockApp/releases)
 
 </div>
@@ -46,7 +46,7 @@
 - 支持后台与息屏状态下持续运行。
 - 通知栏实时显示当前状态并提供停止按钮。
 - 详细记录每一步操作，支持“复制完整日志”——遇到问题时一键即可复制完整诊断日志。
-- 在任意模式的设置中均可一键切换俄语、英语和简体中文（中文为机器翻译）。
+- 在任意模式的设置中均可一键切换乌克兰语、英语和简体中文（中文为机器翻译）。
 - 账号会话数据仅保存在本地设备中。
 - 支持 64 位（arm64-v8a）和 32 位（armeabi-v7a）ARM 设备，以及 x86_64 设备（Chromebook、模拟器等）。
 
