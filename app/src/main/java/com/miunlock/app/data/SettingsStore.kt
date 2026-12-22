@@ -17,6 +17,7 @@ import com.miunlock.app.domain.supportedLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.dataStore by preferencesDataStore("mi_unlock_settings")
 
@@ -31,7 +32,8 @@ class SettingsStore(private val context: Context) {
         // соединения и для прогретого завышены в несколько раз.
         val delayMs = intPreferencesKey("advance_ms")
         val autoDelay = booleanPreferencesKey("auto_advance")
-        val repeatDaily = booleanPreferencesKey("repeat_daily")
+        // Новий ключ: старий зберігав «вимкнено», хоча людина його не обирала.
+        val repeatDaily = booleanPreferencesKey("repeat_until_granted")
         val proxyType = stringPreferencesKey("proxy_type")
         val proxyHost = stringPreferencesKey("proxy_host")
         val proxyPort = intPreferencesKey("proxy_port")
@@ -49,6 +51,10 @@ class SettingsStore(private val context: Context) {
         val wasRunning = booleanPreferencesKey("was_running")
         val armedFor = longPreferencesKey("armed_for")
         val interruptedAt = longPreferencesKey("interrupted_at")
+        val loginCookies = stringPreferencesKey("login_cookies")
+        /** Токен, разом із яким отримано [loginCookies]: чужі cookies не підставляємо. */
+        val loginToken = stringPreferencesKey("login_token")
+        val landingMs = intPreferencesKey("landing_ms")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map(::read)
@@ -73,7 +79,7 @@ class SettingsStore(private val context: Context) {
             ),
             delayMs = (p[Keys.delayMs] ?: SubmitTiming.DEFAULT_ADVANCE_MS).coerceIn(0, SubmitTiming.MAX_ADVANCE_MS),
             autoDelay = p[Keys.autoDelay] ?: true,
-            repeatDaily = p[Keys.repeatDaily] ?: false,
+            repeatDaily = p[Keys.repeatDaily] ?: true,
             proxyType = proxyType,
             httpProxy = ProxySettings(
                 type = ProxyType.HTTP,
@@ -141,6 +147,43 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setArmedFor(epochMs: Long) {
         context.dataStore.edit { it[Keys.armedFor] = epochMs }
+    }
+
+    /** Дані входу, за якими сесію [token] можна продовжити без пароля. */
+    suspend fun loginCookies(token: String): Map<String, String> {
+        val p = context.dataStore.data.first()
+        if (token.isBlank() || p[Keys.loginToken] != token) return emptyMap()
+        return runCatching {
+            val json = JSONObject(p[Keys.loginCookies].orEmpty())
+            json.keys().asSequence().associateWith { json.getString(it) }
+        }.getOrDefault(emptyMap())
+    }
+
+    suspend fun saveLoginCookies(token: String, cookies: Map<String, String>) {
+        context.dataStore.edit {
+            it[Keys.loginToken] = token.trim()
+            it[Keys.loginCookies] = JSONObject(cookies as Map<*, *>).toString()
+        }
+    }
+
+    /** @return false, якщо поточний токен уже не [old]. */
+    suspend fun replaceToken(old: String, new: String): Boolean {
+        var replaced = false
+        context.dataStore.edit {
+            replaced = it[Keys.token] == old
+            if (replaced) {
+                it[Keys.token] = new.trim()
+                it[Keys.loginToken] = new.trim()
+            }
+        }
+        return replaced
+    }
+
+    /** На скільки після півночі має прийти заявка; підлаштовується за відповідями. */
+    suspend fun landingMs(): Int = context.dataStore.data.first()[Keys.landingMs] ?: SubmitTiming.LANDING_MS
+
+    suspend fun setLandingMs(value: Int) {
+        context.dataStore.edit { it[Keys.landingMs] = value }
     }
 
     suspend fun setInterruptedAt(epochMs: Long?) {

@@ -1,0 +1,146 @@
+package com.miunlock.app.service
+
+import android.content.Intent
+import android.os.Looper
+import android.os.SystemClock
+import androidx.test.core.app.ApplicationProvider
+import com.miunlock.app.MiUnlockApp
+import com.miunlock.app.data.ClockAnchor
+import com.miunlock.app.data.TimeSync
+import com.miunlock.app.data.XiaomiApi
+import com.miunlock.app.domain.Credentials
+import com.miunlock.app.domain.RunPhase
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+
+/**
+ * Справжня служба від запуску до відповіді Xiaomi; підмінено лише сервер і точний час.
+ *
+ * Не sdk 34: тест веде системний годинник уперед, і в спільному середовищі
+ * тести екранів після нього не отримували б кадрів.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
+class SubmissionCycleTest {
+    private val app = ApplicationProvider.getApplicationContext<MiUnlockApp>()
+    private val store = app.container.settingsStore
+    private val server = MockWebServer()
+    private val midnight = Instant.parse("2026-12-23T16:00:00Z")
+    private lateinit var clock: ClockAnchor
+    private var startedAt = Instant.MAX
+    private lateinit var service: ServiceController<UnlockService>
+
+    /** Момент приходу кожної заявки відносно півночі, мс. */
+    private val arrivals = CopyOnWriteArrayList<Long>()
+    @Volatile private var state = CAN_APPLY
+    @Volatile private var verdict = """{"apply_result":3,"deadline_format":"12/25"}"""
+
+    @Before
+    fun prepare() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method != "POST") return MockResponse().setBody("""{"code":0,"data":$state}""")
+                arrivals += -clock.nanosUntil(midnight) / 1_000_000
+                return MockResponse().setBody("""{"code":0,"ts":${midnight.epochSecond},"data":$verdict}""")
+            }
+        }
+        server.start()
+        app.container.api = XiaomiApi(server.url("").toString().trimEnd('/'))
+        app.container.timeSync = object : TimeSync() {
+            override suspend fun sync() = clock
+        }
+        runBlocking {
+            store.markRunning(false)
+            store.setLandingMs(40)
+            store.update { copy(credentials = Credentials("token", "device"), repeatDaily = true) }
+        }
+    }
+
+    @After
+    fun finish() {
+        service.get().onStartCommand(Intent(app, UnlockService::class.java).setAction(UnlockService.ACTION_STOP), 0, 9)
+        await(5) { !runBlocking { store.isArmed() } }
+        service.destroy()
+        server.shutdown()
+    }
+
+    private fun startBefore(secondsLeft: Long) {
+        startedAt = Instant.now()
+        val start = midnight.minusSeconds(secondsLeft)
+        clock = ClockAnchor(start.epochSecond * 1_000_000_000L, SystemClock.elapsedRealtimeNanos(), synchronized = true)
+        service = Robolectric.buildService(
+            UnlockService::class.java, Intent(app, UnlockService::class.java).setAction(UnlockService.ACTION_START),
+        ).create()
+        service.startCommand(0, 1)
+    }
+
+    /** Годинник Robolectric стоїть сам по собі — ведемо його разом зі справжнім. */
+    private fun await(seconds: Int, done: () -> Boolean): Boolean {
+        var last = System.nanoTime()
+        val end = last + seconds * 1_000_000_000L
+        while (System.nanoTime() < end) {
+            Thread.sleep(2)
+            val now = System.nanoTime()
+            ShadowSystemClock.advanceBy(Duration.ofNanos(now - last))
+            last = now
+            shadowOf(Looper.getMainLooper()).idle()
+            if (done()) return true
+        }
+        return false
+    }
+
+    private val phase get() = UnlockService.snapshot.value
+
+    /** Стан служби статичний і міг лишитися від попереднього тесту, тому дивимося й на час. */
+    private fun waitingForNextDay() = phase.lastUpdated > startedAt && phase.phase == RunPhase.WAITING &&
+        phase.target?.isAfter(midnight) == true
+
+    @Test
+    fun `заявка приходить одразу після півночі, а після «ліміту» чекає завтра`() {
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(25) { arrivals.isNotEmpty() && waitingForNextDay() })
+        assertEquals(1, arrivals.size)
+        assertTrue("прийшла через ${arrivals[0]} мс", arrivals[0] in 10..150)
+        assertEquals(35, runBlocking { store.landingMs() })
+        assertTrue(runBlocking { store.isArmed() })
+    }
+
+    @Test
+    fun `дозвіл завершує роботу`() {
+        verdict = """{"apply_result":1}"""
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(25) { arrivals.isNotEmpty() && phase.lastUpdated > startedAt && phase.phase == RunPhase.SUCCESS })
+        assertTrue(await(5) { !runBlocking { store.isArmed() } })
+    }
+
+    @Test
+    fun `під час блокування заявка не йде, а очікування триває`() {
+        state = """{"is_pass":4,"button_state":2,"deadline_format":"2027/01/04"}"""
+        startBefore(303)
+        assertTrue("${phase.phase} ${phase.message}", await(20) { waitingForNextDay() })
+        assertEquals(0, arrivals.size)
+        assertTrue(runBlocking { store.isArmed() })
+    }
+
+    private companion object {
+        const val CAN_APPLY = """{"is_pass":4,"button_state":1}"""
+    }
+}

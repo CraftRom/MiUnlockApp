@@ -89,6 +89,13 @@ internal fun localizedMessage(message: String, language: String): String {
         message == "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…" -> "Xiaomi did not confirm the application explicitly. Checking account status…"
         message == "Порожня відповідь сервера" -> "Empty server response"
         message == "Невідома відповідь Xiaomi" -> "Unknown Xiaomi response"
+        message.startsWith("Наступну квоту пропускаю. ") ->
+            "Skipping the next quota. ${localizedMessage(message.removePrefix("Наступну квоту пропускаю. "), "en")}"
+        message.startsWith("Сесія Xiaomi закінчилася.") ->
+            "The Xiaomi session has expired. Sign in again before sending, or the application will not be considered."
+        message.startsWith("Немає інтернету.") -> "No internet. Connect before sending."
+        message.startsWith("Вимкніть VPN і приватний DNS") ->
+            "Turn off VPN and Private DNS before sending: Xiaomi may reject the application because of them."
         message == "Помилка параметрів" -> "Invalid parameters"
         message == "Потрібен повторний вхід" -> "Sign in again required"
         message == "Акаунт заблоковано" -> "Account is blocked"
@@ -184,6 +191,11 @@ private fun localizedMessageZh(message: String): String {
         message == "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…" -> "小米未明确确认申请，正在检查账号状态…"
         message == "Порожня відповідь сервера" -> "服务器返回空响应"
         message == "Невідома відповідь Xiaomi" -> "未知的小米服务器响应"
+        message.startsWith("Наступну квоту пропускаю. ") ->
+            "跳过下一轮名额。${localizedMessageZh(message.removePrefix("Наступну квоту пропускаю. "))}"
+        message.startsWith("Сесія Xiaomi закінчилася.") -> "小米会话已过期，请在提交前重新登录，否则申请不会被受理。"
+        message.startsWith("Немає інтернету.") -> "没有网络，请在提交前联网。"
+        message.startsWith("Вимкніть VPN і приватний DNS") -> "请在提交前关闭 VPN 和私人 DNS，否则小米可能拒绝申请。"
         message == "Помилка параметрів" -> "参数错误"
         message == "Потрібен повторний вхід" -> "需要重新登录"
         message == "Акаунт заблоковано" -> "账号已被封禁"

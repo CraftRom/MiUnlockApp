@@ -264,7 +264,9 @@ class MiLoginActivity : ComponentActivity() {
             finishUnlockLogin()
             return
         }
-        val (token, deviceId) = auth.exchange(SID_APPLY)
+        val login = auth.exchangeFull(SID_APPLY)
+        val (token, deviceId) = login.serviceToken to login.deviceId
+        require(token.isNotBlank()) { t("Xiaomi не видала токен Mi Community", "Xiaomi did not return a Mi Community token", "小米未返回社区令牌") }
         DebugLog.add("Mi Community session exchanged")
         // uid и регион нужны, чтобы показать, ПО КАКОМУ аккаунту читается
         // статус: у людей по два-три аккаунта, и статус чужого читается
@@ -286,6 +288,8 @@ class MiLoginActivity : ComponentActivity() {
                 ),
             )
         }
+        // За ними сесію можна продовжити під час багатоденного очікування.
+        store.saveLoginCookies(token, login.cookies)
         DebugLog.add("Mi Community session saved")
         password = ""
         Toast.makeText(this, t("Сесію Mi Community отримано", "Mi Community session obtained", "已获取小米社区会话"), Toast.LENGTH_LONG).show()
@@ -457,7 +461,7 @@ class MiLoginActivity : ComponentActivity() {
         const val MODE_UNLOCK = "unlock"
 
         /** Mi Community — нужен только режиму подачи заявки. */
-        private const val SID_APPLY = "18n_bbs_global"
+        private const val SID_APPLY = CommunitySession.SID
 
         /**
          * Сервис разблокировки. Вход идёт с `checkSafeAddress=true`:

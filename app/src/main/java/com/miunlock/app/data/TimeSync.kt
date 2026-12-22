@@ -38,10 +38,10 @@ private fun Long.toInstant(): Instant =
 /** Один ответ NTP: сдвиг «эпоха минус монотонные часы» и время в пути. */
 internal data class NtpSample(val offsetNanos: Long, val rttNanos: Long)
 
-class TimeSync {
+open class TimeSync {
 
     /** Опрашивает серверы параллельно; при полном отсутствии сети — часы телефона. */
-    suspend fun sync(): ClockAnchor = withContext(Dispatchers.IO) {
+    open suspend fun sync(): ClockAnchor = withContext(Dispatchers.IO) {
         val samples = coroutineScope {
             SERVERS.map { host ->
                 async {

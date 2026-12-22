@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import android.os.SystemClock
 import java.time.Instant
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -21,6 +22,8 @@ import java.util.concurrent.TimeUnit
 
 class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
     private val stateUrl = "$baseUrl/bbs/api/global/user/bl-switch/state"
+    /** Порожня відповідь без сесії та бази: її час — це майже чистий шлях мережею. */
+    private val pingUrl = "$baseUrl/"
     private val applyUrl = "$baseUrl/bbs/api/global/apply/bl-auth"
 
     /**
@@ -62,16 +65,16 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
      * @return лучший RTT в мс или null, если сервер не ответил.
      */
     suspend fun warmUp(
-        credentials: Credentials,
         proxy: ProxySettings = ProxySettings(),
         samples: Int = WARM_SAMPLES,
         timeoutMs: Long = 2_500,
+        lane: Int = MAIN_LANE,
     ): Int? = withContext(Dispatchers.IO) {
         DebugLog.add("Прогрів з’єднання Xiaomi через ${routeName(proxy)}")
         val rtts = mutableListOf<Int>()
         // Первый запрос открывает соединение, его время в расчёт не идёт.
         repeat(samples + 1) { index ->
-            val rtt = runCatching { ping(credentials, proxy, timeoutMs) }
+            val rtt = runCatching { ping(proxy, timeoutMs, lane) }
                 .onFailure { DebugLog.warn(LogTag.API, "прогрів: ${it.message}") }
                 .getOrNull() ?: return@withContext rtts.minOrNull()
             if (index > 0) rtts += rtt
@@ -80,9 +83,13 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         rtts.minOrNull()
     }
 
-    private fun ping(credentials: Credentials, proxy: ProxySettings, timeoutMs: Long): Int {
-        val request = Request.Builder().url(stateUrl).headers(credentials).get().build()
-        val call = client(proxy).newCall(request)
+    /**
+     * RTT ділиться навпіл, щоб дізнатися шлях до сервера. Час обробки в ньому
+     * завищив би цей шлях, і заявка прийшла б раніше розрахунку — тому не `state`.
+     */
+    private fun ping(proxy: ProxySettings, timeoutMs: Long, lane: Int = MAIN_LANE): Int {
+        val request = Request.Builder().url(pingUrl).get().build()
+        val call = client(proxy, lane).newCall(request)
         call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
         val started = System.nanoTime()
         // Тело дочитываем до конца: иначе соединение не вернётся в пул.
@@ -90,11 +97,28 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         return ((System.nanoTime() - started) / 1_000_000).toInt()
     }
 
+    /**
+     * Один замір годинника сервера: коли питали, скільки це тривало й яку
+     * секунду сервер назвав. Сесія не потрібна — заголовок `Date` є в будь-якій відповіді.
+     */
+    suspend fun serverDate(proxy: ProxySettings, timeoutMs: Long): ServerDate? = withContext(Dispatchers.IO) {
+        val call = client(proxy).newCall(Request.Builder().url(pingUrl).get().build())
+        call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+        runCatching {
+            val sent = SystemClock.elapsedRealtimeNanos()
+            call.execute().use { response ->
+                val received = SystemClock.elapsedRealtimeNanos()
+                response.body?.string()
+                response.headers.getDate("Date")?.let { ServerDate(sent, received, it.time) }
+            }
+        }.getOrNull()
+    }
+
     /** Готовая к отправке заявка: собирается заранее, чтобы в полночь остался только `execute`. */
-    fun prepareApply(credentials: Credentials, proxy: ProxySettings = ProxySettings()): Call {
+    fun prepareApply(credentials: Credentials, proxy: ProxySettings = ProxySettings(), lane: Int = MAIN_LANE): Call {
         val body = "{\"is_retry\":true}".toRequestBody(JSON)
         val request = Request.Builder().url(applyUrl).headers(credentials).post(body).build()
-        return client(proxy).newCall(request)
+        return client(proxy, lane).newCall(request)
     }
 
     /** Отправляет заявку в текущем потоке. До ухода запроса ничего не пишет в журнал. */
@@ -117,7 +141,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         // Первый запрос открывает соединение; RTT меряем уже по открытому —
         // именно по такому уйдёт заявка.
         val state = checkState(credentials, proxy)
-        val samples = List(CHECK_SAMPLES) { ping(credentials, proxy, timeoutMs = 15_000) }
+        val samples = List(CHECK_SAMPLES) { ping(proxy, timeoutMs = 15_000) }
         ConnectionCheck(
             state = state,
             recommendedDelayMs = SubmitTiming.advanceFor(samples.min()),
@@ -137,13 +161,16 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
     /**
      * Один клиент на маршрут. Новый клиент на каждый запрос означал бы новый
      * пул соединений — и прогрев ничего бы не давал.
+     *
+     * [lane] — окреме з’єднання: HTTP/2 зводить усі запити клієнта в одне, і
+     * якщо воно завмре, запасна заявка застрягла б разом з основною.
      */
-    private var cachedClient: Pair<ProxySettings, OkHttpClient>? = null
+    private val cachedClients = HashMap<Int, Pair<ProxySettings, OkHttpClient>>()
 
     @Synchronized
-    private fun client(proxy: ProxySettings): OkHttpClient {
-        cachedClient?.let { (key, client) -> if (key == proxy) return client }
-        return buildClient(proxy).also { cachedClient = proxy to it }
+    private fun client(proxy: ProxySettings, lane: Int = MAIN_LANE): OkHttpClient {
+        cachedClients[lane]?.let { (key, client) -> if (key == proxy) return client }
+        return buildClient(proxy).also { cachedClients[lane] = proxy to it }
     }
 
     private fun buildClient(proxy: ProxySettings): OkHttpClient {
@@ -245,12 +272,16 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         100001 -> "Помилка параметрів"
         100002 -> "Помилка CSRF-токена"
         100003 -> "Операцію не виконано"
-        100004, 10004 -> "Потрібен повторний вхід"
+        100004, 10004 -> NEEDS_LOGIN
         100009 -> "Акаунт заблоковано"
         else -> "$fallback (код $code)"
     }
 
     companion object {
+        /** Сесія Mi Community скінчилася; за цим текстом її впізнають служба та екран. */
+        const val NEEDS_LOGIN = "Потрібен повторний вхід"
+        const val MAIN_LANE = 0
+        const val BACKUP_LANE = 1
         private const val CODE_MAYBE_APPLIED = 100003
         private const val CHECK_SAMPLES = 7
         private const val WARM_SAMPLES = 4

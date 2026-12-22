@@ -19,8 +19,26 @@ object SubmitTiming {
 
     const val MAX_ADVANCE_MS = 3_000
 
-    /** Опережение по RTT уже открытого соединения: путь в одну сторону минус запас. */
-    fun advanceFor(warmRttMs: Int): Int = (warmRttMs / 2 - LANDING_MS).coerceIn(0, MAX_ADVANCE_MS)
+    /** Межі самопідлаштування запасу: ближче — ризик прийти вчора, далі — квота вже тане. */
+    val LANDING_RANGE = 25..160
+
+    /**
+     * Випередження за RTT відкритого з’єднання: шлях в один бік мінус запас.
+     * На швидкій мережі воно від’ємне — заявка вирушає вже після півночі.
+     */
+    fun advanceFor(warmRttMs: Int, landingMs: Int = LANDING_MS): Int =
+        (warmRttMs / 2 - landingMs).coerceIn(-LANDING_RANGE.last, MAX_ADVANCE_MS)
+
+    /**
+     * Запас на завтра за сьогоднішньою відповіддю. Час сервера відомий лише до
+     * секунди, тож «прийшла зарано» — факт, а «запізно» — тільки припущення:
+     * назад відступаємо широко, вперед — потроху.
+     */
+    fun nextLanding(landingMs: Int, arrivedEarly: Boolean, quotaFull: Boolean): Int = when {
+        arrivedEarly -> landingMs + 40
+        quotaFull -> landingMs - 5
+        else -> landingMs
+    }.coerceIn(LANDING_RANGE)
 
     /**
      * Ближайшая полночь по Пекину. [previous] — уже использованная: сразу после

@@ -14,8 +14,17 @@ class SubmitTimingTest {
     }
 
     @Test
-    fun `на быстрой сети опережение не становится отрицательным`() {
-        assertEquals(0, SubmitTiming.advanceFor(20))
+    fun `на швидкій мережі заявка вирушає вже після півночі`() {
+        assertEquals(-30, SubmitTiming.advanceFor(20))
+    }
+
+    @Test
+    fun `прихід зарано відсуває завтрашню заявку, вичерпана квота трохи наближає`() {
+        assertEquals(80, SubmitTiming.nextLanding(40, arrivedEarly = true, quotaFull = true))
+        assertEquals(35, SubmitTiming.nextLanding(40, arrivedEarly = false, quotaFull = true))
+        assertEquals(40, SubmitTiming.nextLanding(40, arrivedEarly = false, quotaFull = false))
+        assertEquals(SubmitTiming.LANDING_RANGE.first, SubmitTiming.nextLanding(26, arrivedEarly = false, quotaFull = true))
+        assertEquals(SubmitTiming.LANDING_RANGE.last, SubmitTiming.nextLanding(150, arrivedEarly = true, quotaFull = false))
     }
 
     @Test

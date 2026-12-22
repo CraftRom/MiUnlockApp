@@ -32,7 +32,7 @@ data class UserSettings(
     /** Опережение считается по RTT прямо перед отправкой; ползунок это отключает. */
     val autoDelay: Boolean = true,
     /** Квота исчерпана — ждать следующей полуночи, а не останавливаться. */
-    val repeatDaily: Boolean = false,
+    val repeatDaily: Boolean = true,
     val proxyType: ProxyType = ProxyType.NONE,
     val httpProxy: ProxySettings = ProxySettings(type = ProxyType.HTTP),
     val autoResume: Boolean = true,
@@ -86,7 +86,16 @@ data class ApplyResult(
     val successful: Boolean = false,
     /** Xiaomi не подтвердил результат явно: правду даст только проверка статуса. */
     val needsStateCheck: Boolean = false,
-)
+) {
+    companion object {
+        /**
+         * З відповідей на основну й запасну заявки: Xiaomi розглядає одну, на
+         * іншу каже «спробуйте за хвилину», тож важить та, де є вирок.
+         */
+        fun best(answers: List<ApplyResult>): ApplyResult? =
+            answers.firstOrNull { it.successful } ?: answers.firstOrNull { !it.needsStateCheck } ?: answers.firstOrNull()
+    }
+}
 
 sealed interface AppIntent {
     data class SetToken(val value: String) : AppIntent

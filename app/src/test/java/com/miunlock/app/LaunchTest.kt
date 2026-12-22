@@ -25,7 +25,7 @@ class LaunchTest {
 
     @Test
     fun `усі екрани відкриваються і ведуть назад`() {
-        rule.waitUntil(5_000) { runCatching { title("Порядок дій") }.isSuccess }
+        rule.waitUntil(5_000) { runCatching { title("Подання заявки") }.isSuccess }
         open("Налаштування")
         title("Мова")
         open("Назад")
@@ -46,7 +46,7 @@ class LaunchTest {
         title("Зона сервера")
         open("Назад")
         open("Назад")
-        title("Порядок дій")
+        title("Подання заявки")
     }
 
     @Test

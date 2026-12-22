@@ -1,0 +1,84 @@
+package com.miunlock.app.service
+
+import android.os.Process
+import com.miunlock.app.data.DebugLog
+import com.miunlock.app.data.LogTag
+import com.miunlock.app.data.XiaomiApi
+import com.miunlock.app.domain.ApplyResult
+import com.miunlock.app.domain.Credentials
+import com.miunlock.app.domain.ProxySettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+
+/** Відправляє заявку рівно в розрахований момент. */
+internal class Submitter(private val api: XiaomiApi) {
+    /**
+     * Точна відправка по прогрітому з’єднанню.
+     *
+     * Xiaomi розглядає лише першу заявку акаунта, тому залп шансів не додає, а
+     * зайві запити ризикують блокуванням. Друга йде іншим з’єднанням і тільки
+     * тоді, коли перша впала або відповідь не надійшла вчасно.
+     */
+    suspend fun send(
+        credentials: Credentials,
+        proxy: ProxySettings,
+        backupAfterMs: Int,
+        leftNanos: () -> Long,
+    ): ApplyResult = coroutineScope {
+        val primary = api.prepareApply(credentials, proxy)
+        val spare = api.prepareApply(credentials, proxy, XiaomiApi.BACKUP_LANE)
+        delay((leftNanos() / 1_000_000 - FINAL_SPIN_MS).coerceAtLeast(0))
+        val first = async(Dispatchers.IO) { fire(primary, leftNanos) }
+        val patience = (leftNanos() / 1_000_000).coerceAtLeast(0) + backupAfterMs
+        withTimeoutOrNull(patience) { first.await() }?.getOrNull()?.let { return@coroutineScope it }
+
+        DebugLog.warn(LogTag.API, "основна заявка без відповіді — надсилаю запасним з’єднанням")
+        val second = async(Dispatchers.IO) { runCatching { api.executeApply(spare) } }
+        val answers = listOf(first.await(), second.await())
+        answers.filter { it.isFailure }.forEach { DebugLog.warn(LogTag.API, "заявка не дійшла: ${it.exceptionOrNull()?.message}") }
+        ApplyResult.best(answers.mapNotNull { it.getOrNull() }) ?: retrySend(primary)
+    }
+
+    private fun fire(call: Call, leftNanos: () -> Long): Result<ApplyResult> {
+        val priority = Process.getThreadPriority(Process.myTid())
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+        return try {
+            // Планувальник будить із похибкою в мілісекунди — кінець чекаємо активно.
+            while (true) {
+                val left = leftNanos()
+                if (left <= 0) break
+                if (left > 5_000_000) Thread.sleep(1)
+            }
+            val lateMicros = -leftNanos() / 1_000
+            runCatching { api.executeApply(call) }
+                .onSuccess { DebugLog.add("Заявку надіслано з відхиленням $lateMicros мкс від розрахунку") }
+        } finally {
+            Process.setThreadPriority(priority)
+        }
+    }
+
+    /** Обидва з’єднання впали: заявки сервер не бачив, тож повторюємо, поки квота не розійшлася. */
+    private suspend fun retrySend(call: Call): ApplyResult {
+        var last: Throwable? = null
+        repeat(SEND_ATTEMPTS) { attempt ->
+            delay(150L * (attempt + 1))
+            withContext(Dispatchers.IO) { runCatching { api.executeApply(call.clone()) } }
+                .onSuccess { return it }
+                .onFailure {
+                    last = it
+                    DebugLog.warn(LogTag.API, "повтор ${attempt + 1} не вдався: ${it.message}")
+                }
+        }
+        throw last ?: IllegalStateException("Мережева помилка")
+    }
+
+    private companion object {
+        const val FINAL_SPIN_MS = 40L
+        const val SEND_ATTEMPTS = 6
+    }
+}

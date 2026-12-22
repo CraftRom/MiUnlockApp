@@ -9,7 +9,6 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.os.Process
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.app.NotificationCompat
@@ -21,12 +20,15 @@ import com.miunlock.app.data.AuthDump
 import com.miunlock.app.data.ClockAnchor
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogTag
+import com.miunlock.app.data.NetworkConditions
+import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.ServiceSnapshot
 import com.miunlock.app.domain.SubmitTiming
 import com.miunlock.app.domain.UserSettings
 import com.miunlock.app.domain.defaultLanguage
+import com.miunlock.app.ui.localizedMessage
 import com.miunlock.app.ui.pickLang
 import com.miunlock.app.unlock.AccountStatus
 import com.miunlock.app.unlock.AccountStatusChecker
@@ -47,6 +49,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -64,6 +69,8 @@ class UnlockService : Service() {
     /** Точний годинник і північ, на яку чекаємо. */
     @Volatile private var waitingClock: ClockAnchor? = null
     @Volatile private var waitingFor: Instant? = null
+    @Volatile private var preflightDone = false
+    private var lastObstacle: String? = null
     private var vibrationEnabled: Boolean = true
     private var statusNotificationsEnabled: Boolean = true
     private var language: String = defaultLanguage()
@@ -97,7 +104,9 @@ class UnlockService : Service() {
         val clock = waitingClock ?: return
         val midnight = waitingFor ?: return
         val leftMs = clock.nanosUntil(midnight) / 1_000_000
-        if (leftMs <= WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) stayAwake()
+        // Будильник дає лічені секунди, а перевірці за годину потрібна мережа.
+        val preflightDue = !preflightDone && leftMs <= WakeGuard.PREFLIGHT_MS + AWAKE_SLACK_MS
+        if (preflightDue || leftMs <= WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) stayAwake()
         // Перша спроба вже відбулася: ставимо лише ті будильники, що ще попереду.
         WakeGuard.arm(this, leftMs)
     }
@@ -214,17 +223,55 @@ class UnlockService : Service() {
             return
         }
         // Немає зв’язку зараз — не причина скасовувати подачу, до якої ще години.
-        if (!status.canApply && !status.failed) {
+        if (status.isRefused && !settings.repeatDaily) {
             publish(RunPhase.ERROR, statusMessage)
             showResult(false, statusMessage)
             return
         }
 
-        var midnight: Instant? = null
-        while (true) {
-            resultShown = false
-            midnight = submitAtMidnight(settings, previous = midnight) ?: return
+        // Після нового входу попередження «увійдіть знову» вже неправдиве.
+        val signIns = scope.launch {
+            container.settingsStore.settings.map { it.credentials.serviceToken }.distinctUntilChanged().drop(1).collect {
+                if (_snapshot.value.phase == RunPhase.WAITING) publish(RunPhase.WAITING, WAITING_MESSAGE)
+            }
         }
+        try {
+            var known: AccountStatus? = status
+            var midnight: Instant? = null
+            while (true) {
+                resultShown = false
+                midnight = submitAtMidnight(known, previous = midnight) ?: return
+                known = null
+            }
+        } finally {
+            signIns.cancel()
+        }
+    }
+
+    /** Сервер прямо відмовив: блокування акаунта або йому ще немає 30 днів. */
+    private val AccountStatus.isRefused get() = !granted && !canApply && !failed
+
+    /** Що завадить подачі й що людина може виправити; null — усе гаразд. */
+    private suspend fun obstacle(status: AccountStatus): String? {
+        val conditions = NetworkConditions.read(this, container.settingsStore.current().proxy)
+        DebugLog.add("Умови подачі: $conditions, сесія ${if (status.needsLogin) "скінчилася" else "без зауважень"}")
+        return when {
+            status.isRefused -> "Наступну квоту пропускаю. ${status.message}"
+            status.needsLogin -> "Сесія Xiaomi закінчилася. Увійдіть знову до надсилання, інакше заявку не розглянуть."
+            conditions.offline -> "Немає інтернету. Увімкніть мережу до надсилання."
+            conditions.vpn || conditions.privateDns ->
+                "Вимкніть VPN і приватний DNS до надсилання: через них Xiaomi може відхилити заявку."
+            else -> null
+        }
+    }
+
+    private suspend fun publishWaiting(status: AccountStatus, midnight: Instant) {
+        val obstacle = obstacle(status)
+        // Сповіщення зі звуком: до півночі ще є час усе виправити.
+        // Блокування триває тижнями й виправити його не можна — досить сказати один раз.
+        if (obstacle != null && !(status.isRefused && obstacle == lastObstacle)) showResult(false, obstacle, final = false)
+        lastObstacle = obstacle
+        publish(RunPhase.WAITING, obstacle ?: WAITING_MESSAGE, midnight)
     }
 
     /** Перевірка перед очікуванням: збій мережі її не зриває, а перед самою північчю вона коротка. */
@@ -255,7 +302,7 @@ class UnlockService : Service() {
      * Одна подача в ближайшую полночь.
      * @return использованная полночь, если надо повторить завтра; null — работа закончена.
      */
-    private suspend fun submitAtMidnight(settings: UserSettings, previous: Instant?): Instant? {
+    private suspend fun submitAtMidnight(known: AccountStatus?, previous: Instant?): Instant? {
         var clock = container.timeSync.sync()
         val midnight = SubmitTiming.nextMidnight(clock.now(), previous)
         waitingClock = clock
@@ -264,19 +311,39 @@ class UnlockService : Service() {
         container.settingsStore.setArmedFor(System.currentTimeMillis() + leftMs)
         // Точний будильник сам розбудить телефон, тож до того він може спати:
         // за багатогодинне утримання частина прошивок убиває застосунок.
-        if (WakeGuard.arm(this, leftMs) && leftMs > WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) letSleep()
-        publish(RunPhase.WAITING, "Чекаю на вікно подання", midnight)
+        preflightDone = leftMs <= WakeGuard.PREFLIGHT_MS + AWAKE_SLACK_MS
+        val exact = WakeGuard.arm(this, leftMs)
+        if (known != null) publishWaiting(known, midnight) else publish(RunPhase.WAITING, WAITING_MESSAGE, midnight)
+        if (exact && leftMs > WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) letSleep()
 
-        // Со вчерашней проверки прошли сутки: сессия и статус могли измениться.
-        if (previous != null) {
+        var status = known
+        if (!preflightDone) {
+            waitUntil(clock, midnight.minusMillis(WakeGuard.PREFLIGHT_MS), midnight)
+            stayAwake()
+            publish(RunPhase.CHECKING, "Перевіряю стан акаунта…", midnight)
+            status = statusBeforeWait(container.settingsStore.current())
+            if (status.granted) return finishGranted(status)
+            publishWaiting(status, midnight)
+            preflightDone = true
+            if (exact) letSleep()
+        }
+
+        // Остання перевірка: за годину людина могла ввійти знову або вимкнути VPN.
+        if (clock.nanosUntil(midnight) > RECHECK_SECONDS * NANOS_IN_SECOND) {
             waitUntil(clock, midnight.minusSeconds(RECHECK_SECONDS), midnight)
-            val status = statusBeforeWait(settings)
-            if (status.granted || (!status.canApply && !status.failed)) {
-                publish(if (status.granted) RunPhase.SUCCESS else RunPhase.ERROR, status.message)
-                showResult(status.granted, status.message)
-                return null
-            }
-            publish(RunPhase.WAITING, "Чекаю на вікно подання", midnight)
+            publish(RunPhase.CHECKING, "Перевіряю стан акаунта…", midnight)
+            status = statusBeforeWait(container.settingsStore.current())
+            if (status.granted) return finishGranted(status)
+            publishWaiting(status, midnight)
+        }
+        val settings = container.settingsStore.current()
+        if (status?.isRefused == true) {
+            // Зайва заявка під час блокування лише подовжує його.
+            DebugLog.warn(LogTag.API, "подачу пропущено: ${status.message}")
+            if (settings.repeatDaily) return midnight
+            publish(RunPhase.ERROR, status.message)
+            showResult(false, status.message)
+            return null
         }
 
         // Кварц телефона за часы ожидания уходит на сотни миллисекунд, поэтому
@@ -291,23 +358,38 @@ class UnlockService : Service() {
             }
         }
 
+        // Квоту відкриває годинник Xiaomi: звіряємося з ним, а заодно відкриваємо обидва з’єднання.
+        var serverShift = 0
+        if (clock.synchronized && settings.autoDelay && clock.nanosUntil(midnight) > SERVER_CLOCK_SECONDS * NANOS_IN_SECOND) {
+            serverShift = withTimeoutOrNull(SERVER_CLOCK_TIMEOUT_MS) {
+                container.serverClock.measure(clock, settings.proxy).shiftMs()
+            } ?: 0
+        }
+
         val manualAdvance = if (settings.autoDelay) 0L else settings.delayMs.toLong()
         waitUntil(clock, midnight.minusSeconds(WARM_SECONDS).minusMillis(manualAdvance), midnight)
         publish(RunPhase.WARMING, "Прогріваю з’єднання…", midnight)
-        val rtt = container.api.warmUp(settings.credentials, settings.proxy, timeoutMs = 1_200)
+        val backup = scope.async {
+            container.api.warmUp(settings.proxy, samples = 1, timeoutMs = 3_000, lane = XiaomiApi.BACKUP_LANE)
+        }
+        val rtt = container.api.warmUp(settings.proxy, timeoutMs = 1_200)
+        withTimeoutOrNull(1_000) { backup.await() }
+        val landing = container.settingsStore.landingMs()
         val advance = when {
             !settings.autoDelay -> settings.delayMs
-            rtt != null -> SubmitTiming.advanceFor(rtt)
+            rtt != null -> SubmitTiming.advanceFor(rtt, landing)
             else -> SubmitTiming.DEFAULT_ADVANCE_MS
-        }
+        } + serverShift
         val target = midnight.minusMillis(advance.toLong())
-        DebugLog.add("Випередження: $advance мс (${if (settings.autoDelay) "авто" else "вручну"})")
+        DebugLog.add("Випередження: $advance мс (${if (settings.autoDelay) "авто, прихід через $landing мс після півночі, поправка годинника $serverShift мс" else "вручну"})")
         // Всё видимое — заранее: между расчётным моментом и запросом не должно
         // быть ни уведомлений, ни журнала.
         publish(RunPhase.SENDING, "Надсилаю заявку…", target)
 
         var result = try {
-            sendAt(clock, target, settings)
+            Submitter(container.api).send(settings.credentials, settings.proxy, (rtt ?: DEFAULT_RTT_MS) + BACKUP_MARGIN_MS) {
+                clock.nanosUntil(target)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -315,6 +397,7 @@ class UnlockService : Service() {
             DebugLog.error(LogTag.API, "заявку не надіслано: ${e.message}")
             ApplyResult(CODE_NOT_SENT, "Мережева помилка", needsStateCheck = true)
         }
+        if (settings.autoDelay) learnLanding(landing, result, midnight)
         if (!result.successful) {
             DebugLog.add("Перша відповідь Xiaomi: ${result.message}. Перевіряю фактичний статус акаунта...")
             publish(RunPhase.CHECKING, "Перевіряю фактичний статус акаунта…", target)
@@ -346,7 +429,9 @@ class UnlockService : Service() {
             }
         }
 
-        if (!result.successful && settings.repeatDaily && result.code in REPEAT_CODES) {
+        if (!result.successful && settings.repeatDaily &&
+            (result.code in REPEAT_CODES || result.message == XiaomiApi.NEEDS_LOGIN)
+        ) {
             val message = "Повторю завтра. ${result.message}"
             showResult(false, message, result, final = false)
             publish(RunPhase.WAITING, message, target, result.serverTime, retryLater = true)
@@ -361,6 +446,21 @@ class UnlockService : Service() {
         return null
     }
 
+    private fun finishGranted(status: AccountStatus): Instant? {
+        publish(RunPhase.SUCCESS, status.message)
+        showResult(true, status.message)
+        return null
+    }
+
+    /** Завтрашній запас — за сьогоднішнім часом сервера: щодня точніше. */
+    private suspend fun learnLanding(landing: Int, result: ApplyResult, midnight: Instant) {
+        val serverTime = result.serverTime ?: return
+        val early = serverTime.isBefore(midnight)
+        val next = SubmitTiming.nextLanding(landing, arrivedEarly = early, quotaFull = result.code == 3)
+        DebugLog.add("Заявка прийшла ${if (early) "ДО півночі" else "після півночі"} за часом Xiaomi; наступний запас $next мс")
+        if (next != landing) container.settingsStore.setLandingMs(next)
+    }
+
     /**
      * Чекає на момент за точним годинником. Відлік у сповіщенні веде система,
      * тому будити телефон заради тексту не треба.
@@ -372,51 +472,6 @@ class UnlockService : Service() {
             val toMidnightMs = clock.nanosUntil(midnight) / 1_000_000
             if (toMidnightMs <= WakeGuard.AWAKE_MS) stayAwake()
             delay(minOf(leftMs, if (toMidnightMs > WakeGuard.AWAKE_MS) 15_000L else 1_000L))
-        }
-    }
-
-    /**
-     * Точная отправка по прогретому соединению.
-     *
-     * Засчитывается первая дошедшая заявка аккаунта, поэтому запрос один;
-     * повтор идёт, только если он не дошёл или сервер ответил ошибкой.
-     */
-    private suspend fun sendAt(clock: ClockAnchor, target: Instant, settings: UserSettings): ApplyResult {
-        val call = container.api.prepareApply(settings.credentials, settings.proxy)
-        delay((clock.nanosUntil(target) / 1_000_000 - FINAL_SPIN_MS).coerceAtLeast(0))
-        return withContext(Dispatchers.IO) {
-            val priority = Process.getThreadPriority(Process.myTid())
-            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
-            try {
-                // Планировщик будит с погрешностью в миллисекунды — конец ждём активно.
-                while (true) {
-                    val left = clock.nanosUntil(target)
-                    if (left <= 0) break
-                    if (left > 5_000_000) Thread.sleep(1)
-                }
-                val lateMicros = -clock.nanosUntil(target) / 1_000
-                var attempt = 1
-                var current = call
-                while (true) {
-                    try {
-                        val result = container.api.executeApply(current)
-                        DebugLog.add("Заявку надіслано з відхиленням $lateMicros мкс від розрахунку, спроба $attempt")
-                        return@withContext result
-                    } catch (e: Exception) {
-                        if (attempt >= SEND_ATTEMPTS) throw e
-                        DebugLog.warn(LogTag.API, "спроба $attempt не вдалася: ${e.message}")
-                        // Квота уходит за секунды: паузы короткие.
-                        // Не delay: поток с поднятым приоритетом должен остаться тем же.
-                        Thread.sleep(150L * attempt)
-                        attempt++
-                        current = call.clone()
-                    }
-                }
-                @Suppress("UNREACHABLE_CODE")
-                error("недосяжно")
-            } finally {
-                Process.setThreadPriority(priority)
-            }
         }
     }
 
@@ -447,8 +502,13 @@ class UnlockService : Service() {
             DebugLog.setAuthDump(AuthDump.forUnlock(session, usable, container.unlockStore.proxy()))
         }
         val checker = AccountStatusChecker.create(container.api, UnlockApi(container.unlockStore.proxy()))
-        return retryNetwork(attempts) {
+        val status = retryNetwork(attempts) {
             checker.check(settings.credentials, settings.proxy, session, usable)
+        }
+        if (!status.needsLogin || !container.communitySession.renew()) return status
+        val renewed = container.settingsStore.current()
+        return retryNetwork(attempts) {
+            checker.check(renewed.credentials, renewed.proxy, session, usable)
         }
     }
 
@@ -659,7 +719,7 @@ class UnlockService : Service() {
                 "Xiaomi returned an unknown status (${message.removePrefix("Xiaomi повернула незнайомий статус (").substringBefore(")")}). Check the application in Mi Community"
             message == "Порожня відповідь сервера" -> "Empty server response"
             message == "Невідома відповідь Xiaomi" -> "Unknown Xiaomi response"
-            else -> message
+            else -> localizedMessage(message, "en")
         }
     }
 
@@ -741,7 +801,7 @@ class UnlockService : Service() {
                 "小米返回未知状态（${message.removePrefix("Xiaomi повернула незнайомий статус (").substringBefore(")")}），请在小米社区查看申请结果"
             message == "Порожня відповідь сервера" -> "服务器返回空响应"
             message == "Невідома відповідь Xiaomi" -> "未知的小米服务器响应"
-            else -> message
+            else -> localizedMessage(message, "zh")
         }
     }
 
@@ -811,16 +871,19 @@ class UnlockService : Service() {
         /** Заявка не ушла из-за сети; ответов с таким кодом у Xiaomi нет. */
         private const val CODE_NOT_SENT = -2
 
-        /** Завтра есть смысл: лимит, непонятный ответ или сбой сети. Блокировка аккаунта (2) — нет. */
-        private val REPEAT_CODES = setOf(3, 6, 7, CODE_NOT_SENT)
+        /** Завтра є сенс. Блокування (2) теж: перед кожною квотою статус перевіряється, і під час блокування заявка не йде. */
+        private val REPEAT_CODES = setOf(2, 3, 6, 7, CODE_NOT_SENT)
 
         private const val NANOS_IN_SECOND = 1_000_000_000L
         private const val RECHECK_SECONDS = 300L
         private const val RESYNC_SECONDS = 60L
         private const val RESYNC_TIMEOUT_MS = 20_000L
+        private const val SERVER_CLOCK_SECONDS = 38L
+        private const val SERVER_CLOCK_TIMEOUT_MS = 25_000L
+        private const val DEFAULT_RTT_MS = 400
+        private const val BACKUP_MARGIN_MS = 250
+        private const val WAITING_MESSAGE = "Чекаю на вікно подання"
         private const val WARM_SECONDS = 9L
-        private const val FINAL_SPIN_MS = 40L
-        private const val SEND_ATTEMPTS = 6
         private const val AWAKE_SLACK_MS = 30_000L
         private const val HURRY_CHECK_MS = 20_000L
         private const val FULL_CHECK_MS = 180_000L

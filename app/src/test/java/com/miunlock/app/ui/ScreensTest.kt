@@ -24,6 +24,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.miunlock.app.data.DebugLog
+import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.Credentials
@@ -91,8 +92,12 @@ class ScreensTest {
 
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/screens/$name.png")
 
-    private fun apply(state: AppState, dispatch: (AppIntent) -> Unit = {}): @Composable () -> Unit =
-        { ApplyScreen(state, dispatch, {}, {}, {}, backgroundReady = true) }
+    private fun apply(
+        state: AppState,
+        conditions: NetworkConditions = NetworkConditions(),
+        dispatch: (AppIntent) -> Unit = {},
+    ): @Composable () -> Unit =
+        { ApplyScreen(state, dispatch, {}, {}, {}, backgroundReady = true, conditions = conditions) }
 
     private fun unlock(state: UnlockUiState, onUnlock: () -> Unit = {}): @Composable () -> Unit =
         { UnlockScreenContent(state, {}, {}, {}, onUnlock, {}, {}, {}, {}) }
@@ -125,6 +130,26 @@ class ScreensTest {
         val last = rule.onNodeWithText("Вийти з акаунта").getUnclippedBoundsInRoot()
         assertTrue("${last.bottom} з $height", last.bottom <= height - BOTTOM.dp)
         shot("unlock_settings")
+    }
+
+    @Test
+    fun `перешкоди мережі видно до надсилання`() {
+        val waiting = ServiceSnapshot(
+            RunPhase.WAITING,
+            "Сесія Xiaomi закінчилася. Увійдіть знову до надсилання, інакше заявку не розглянуть.",
+            Instant.parse("2026-12-22T16:00:00Z"),
+        )
+        show(content = apply(AppState(settings = signedIn, snapshot = waiting), NetworkConditions(vpn = true, privateDns = true)))
+        rule.onNodeWithText("Мережа може завадити заявці").assertIsDisplayed()
+        shot("apply_obstacles")
+    }
+
+    @Test
+    fun `після дозволу показано наступні кроки`() {
+        val done = ServiceSnapshot(RunPhase.SUCCESS, "🎉 ДОЗВІЛ Є! Доступ видано до 2027/01/05")
+        show(content = apply(AppState(settings = signedIn, snapshot = done)))
+        rule.onNodeWithText("Що далі").assertIsDisplayed()
+        shot("apply_next_steps")
     }
 
     @Test

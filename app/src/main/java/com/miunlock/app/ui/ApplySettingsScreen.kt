@@ -140,7 +140,7 @@ private fun BehaviourCard(state: AppState, dispatch: (AppIntent) -> Unit) {
             tr("Повторювати щодня", "Retry daily", "每天自动重试"),
             settings.repeatDaily,
             { dispatch(AppIntent.SetRepeatDaily(it)) },
-            tr("Якщо квоту вичерпано, чекати наступної півночі.", "If the quota is full, wait for the next midnight.", "名额已满时等待下一个零点。"),
+            tr("Подавати щопівночі, доки Xiaomi не дасть дозвіл.", "Apply every midnight until Xiaomi grants the permission.", "每天零点自动申请，直到获得资格。"),
         )
         SwitchRow(
             tr("Продовжувати після перезавантаження", "Resume after reboot", "重启后自动恢复"),

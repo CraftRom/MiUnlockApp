@@ -31,7 +31,7 @@ class XiaomiApiConnectionTest {
         repeat(5) { server.enqueue(MockResponse().setBody("""{"code":0,"data":{}}""")) }
         server.enqueue(MockResponse().setBody("""{"code":0,"data":{"apply_result":3,"deadline_format":"12/24"}}"""))
 
-        assertNotNull(api.warmUp(credentials))
+        assertNotNull(api.warmUp())
         val result = api.executeApply(api.prepareApply(credentials))
 
         assertEquals(3, result.code)
@@ -46,6 +46,6 @@ class XiaomiApiConnectionTest {
     @Test
     fun `прогрев без ответа не роняет подачу`() = runBlocking {
         server.shutdown()
-        assertNull(api.warmUp(credentials, timeoutMs = 300))
+        assertNull(api.warmUp(timeoutMs = 300))
     }
 }

@@ -31,6 +31,8 @@ data class AccountStatus(
     val message: String = "",
     /** Проверка не удалась: сеть, сессия, сервер. Это не «нет разрешения». */
     val failed: Boolean = false,
+    /** Сесія Mi Community скінчилася: без нового входу заявка не пройде. */
+    val needsLogin: Boolean = false,
 )
 
 /**
@@ -186,6 +188,7 @@ class AccountStatusChecker(
                 source = "bbs",
                 message = state.message,
                 failed = true,
+                needsLogin = state.message == XiaomiApi.NEEDS_LOGIN,
             )
         }
     }

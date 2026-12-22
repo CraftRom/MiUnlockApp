@@ -19,11 +19,14 @@ import java.time.ZoneId
  * системі, а не в процесі: він виводить телефон із Doze і запускає службу знову.
  */
 internal object WakeGuard {
-    /** За скільки до півночі будимо: перший — із запасом на перевірки, другий — страхувальний. */
-    val LEADS_MS = listOf(10 * 60_000L, 2 * 60_000L)
+    /** Завчасна перевірка: лишається година, щоб людина встигла ввійти знову чи вимкнути VPN. */
+    const val PREFLIGHT_MS = 60 * 60_000L
 
     /** Від цього моменту телефон не засинає до кінця подачі. */
-    val AWAKE_MS = LEADS_MS.first()
+    const val AWAKE_MS = 10 * 60_000L
+
+    /** За скільки до півночі будимо: перевірка, підготовка і страхувальний. */
+    val LEADS_MS = listOf(PREFLIGHT_MS, AWAKE_MS, 2 * 60_000L)
 
     private const val REVIVE_CODE = 10
     private const val REVIVE_DELAY_MS = 5_000L

@@ -185,7 +185,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
             snackbar.value = when {
-                status == null -> "Випередження: ${check.recommendedDelayMs} мс"
+                status == null -> "${check.state.message}. Випередження: ${check.recommendedDelayMs} мс"
                 status.waitHours != null -> "Залишилося ${status.waitHours} год · випередження ${check.recommendedDelayMs} мс"
                 status.granted -> "Дозвіл є · випередження ${check.recommendedDelayMs} мс"
                 else -> "Випередження: ${check.recommendedDelayMs} мс"

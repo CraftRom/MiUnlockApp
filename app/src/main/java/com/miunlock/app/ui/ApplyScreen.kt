@@ -14,6 +14,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -47,8 +48,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.miunlock.app.auth.MiLoginActivity
+import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
+import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.SubmitTiming
 import java.time.Duration
@@ -70,6 +73,7 @@ fun ApplyScreen(
     onConsole: () -> Unit,
     onSettings: () -> Unit,
     backgroundReady: Boolean = rememberBackgroundAccess().isReady,
+    conditions: NetworkConditions = rememberNetworkConditions(state.settings.proxy),
 ) {
     val context = LocalContext.current
     val language = LocalLanguage.current
@@ -147,9 +151,13 @@ fun ApplyScreen(
         },
     ) {
         item { ApplyStatus(state) }
-        if (signedIn && !backgroundReady) item { BackgroundWarning(onSettings) }
+        if (state.snapshot.phase == RunPhase.SUCCESS) item { NextStepsCard() }
+        if (signedIn && state.snapshot.phase != RunPhase.SUCCESS) {
+            if (!conditions.isGood) item { ConditionsWarning(conditions) }
+            if (!backgroundReady) item { BackgroundWarning(onSettings) }
+        }
         item { QuotaCard() }
-        if (signedIn) item { AccountCard(state.hasDeviceToken, canChange = !running, onLogin = signIn) }
+        if (signedIn) item { AccountCard(state.hasDeviceToken, canChange = !running || state.snapshot.phase == RunPhase.WAITING, onLogin = signIn) }
         // Під час очікування ці значення вже зафіксовано — змінювати нічого.
         if (!running) item { TimingCard(state, dispatch) }
         item {
@@ -169,6 +177,71 @@ fun ApplyScreen(
                 dismissed = true
             },
         ) { RetryLaterText() }
+    }
+}
+
+/** Мережа на цю мить; перечитується, доки екран відкрито. */
+@Composable
+private fun rememberNetworkConditions(proxy: ProxySettings): NetworkConditions {
+    val context = LocalContext.current
+    val conditions by produceState(NetworkConditions.read(context, proxy), proxy) {
+        while (true) {
+            value = NetworkConditions.read(context, proxy)
+            delay(3_000)
+        }
+    }
+    return conditions
+}
+
+/** Лише те, що справді заважає зараз; коли все гаразд, картки немає. */
+@Composable
+private fun ConditionsWarning(conditions: NetworkConditions) {
+    StatusBanner(
+        Tone.WARNING,
+        tr("Мережа може завадити заявці", "The network may spoil the application", "当前网络可能影响申请"),
+    ) {
+        val problems = listOfNotNull(
+            tr("Немає інтернету: увімкніть його до надсилання.", "No internet: turn it on before sending.", "没有网络：请在提交前联网。")
+                .takeIf { conditions.offline },
+            tr("Вимкніть VPN: через нього Xiaomi відповідає помилкою акаунта.", "Turn off the VPN: it makes Xiaomi answer with an account error.", "请关闭 VPN：否则小米可能返回账号错误。")
+                .takeIf { conditions.vpn },
+            tr("Поверніть приватний DNS у режим «Автоматично».", "Set Private DNS back to “Automatic”.", "请将私人 DNS 改回“自动”。")
+                .takeIf { conditions.privateDns },
+            tr("Вимкніть проксі, якщо без нього Xiaomi доступна.", "Turn off the proxy if Xiaomi is reachable without it.", "如可直连小米，请关闭代理。")
+                .takeIf { conditions.proxy },
+        )
+        problems.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+/** Дозвіл ще треба застосувати до телефона, і тут легко згаяти відлік. */
+@Composable
+private fun NextStepsCard() {
+    SectionCard(tr("Що далі", "What’s next", "下一步"), icon = Icons.Filled.CheckCircle) {
+        Steps(
+            listOf(
+                tr(
+                    "На телефоні вставте SIM-картку, увімкніть мобільний інтернет, вимкніть Wi-Fi і VPN.",
+                    "On the phone, insert a SIM, turn on mobile data, and turn off Wi-Fi and VPN.",
+                    "在手机上插入 SIM 卡，开启移动数据，关闭 Wi-Fi 和 VPN。",
+                ),
+                tr(
+                    "Відкрийте Налаштування → Додаткові налаштування → Для розробників → Статус розблокування Mi і додайте цей самий акаунт. Один раз.",
+                    "Open Settings → Additional settings → Developer options → Mi Unlock status and add this same account. Once.",
+                    "打开“设置 → 更多设置 → 开发者选项 → 设备解锁状态”，绑定同一账号，仅一次。",
+                ),
+                tr(
+                    "Якщо акаунт не додається, зачекайте до двох днів: дозвіл інколи з’являється із запізненням.",
+                    "If the account is not added, wait up to two days: the permission sometimes arrives late.",
+                    "如无法绑定，请等待最多两天，资格有时会延迟生效。",
+                ),
+                tr(
+                    "Дочекайтеся кінця відліку, не виходячи з акаунта, і розблокуйте телефон до дати, вказаної вище. Розблокування стирає всі дані.",
+                    "Wait out the countdown without signing out, then unlock before the date above. Unlocking erases all data.",
+                    "等待倒计时结束，期间不要退出账号，并在上方日期前解锁。解锁会清除所有数据。",
+                ),
+            ),
+        )
     }
 }
 
@@ -234,7 +307,7 @@ fun ApplyStatus(state: AppState) {
             },
             style = MaterialTheme.typography.bodyMedium,
         )
-        snapshot.target?.let {
+        snapshot.target?.takeIf { snapshot.phase != RunPhase.STOPPED }?.let {
             Text(
                 tr("Надсилання: ", "Sending at: ", "发送时间：") + it.atZone(ZoneId.systemDefault()).format(if (snapshot.phase == RunPhase.WAITING) WAITING_FORMAT else TARGET_FORMAT),
                 style = MaterialTheme.typography.bodySmall,

@@ -44,7 +44,8 @@ class WakeTest {
     }
 
     @Test
-    fun `будильники стоять за десять і дві хвилини до півночі`() {
+    fun `будильники стоять за годину, десять і дві хвилини до півночі`() {
+        assertEquals(listOf(30 * minute, 80 * minute, 88 * minute), WakeGuard.triggers(0, 90 * minute))
         assertEquals(listOf(50 * minute, 58 * minute), WakeGuard.triggers(0, 60 * minute))
         assertEquals(listOf(3 * minute), WakeGuard.triggers(0, 5 * minute))
         assertEquals(emptyList<Long>(), WakeGuard.triggers(0, minute))
