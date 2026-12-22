@@ -3,7 +3,6 @@ package com.miunlock.app.data
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.ProxySettings
-import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.StateResult
 import com.miunlock.app.domain.SubmitTiming
 import kotlinx.coroutines.Dispatchers

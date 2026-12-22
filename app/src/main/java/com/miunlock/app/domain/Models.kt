@@ -49,7 +49,13 @@ data class UserSettings(
         }
 }
 
-enum class RunPhase { IDLE, CHECKING, WAITING, WARMING, SENDING, SUCCESS, ERROR, STOPPED }
+enum class RunPhase {
+    IDLE, CHECKING, WAITING, WARMING, SENDING, SUCCESS, ERROR, STOPPED;
+
+    /** Фонова подача триває. */
+    val isRunning: Boolean
+        get() = this == CHECKING || this == WAITING || this == WARMING || this == SENDING
+}
 
 data class ServiceSnapshot(
     val phase: RunPhase = RunPhase.IDLE,
@@ -86,11 +92,7 @@ sealed interface AppIntent {
     data class SetDelay(val value: Int) : AppIntent
     data object EnableAutoDelay : AppIntent
     data class SetRepeatDaily(val value: Boolean) : AppIntent
-    data class SetProxyType(val value: ProxyType) : AppIntent
-    data class SetProxyHost(val value: String) : AppIntent
-    data class SetProxyPort(val value: String) : AppIntent
-    data class SetProxyUsername(val value: String) : AppIntent
-    data class SetProxyPassword(val value: String) : AppIntent
+    data class SetProxy(val value: ProxySettings) : AppIntent
     data class SetAutoResume(val value: Boolean) : AppIntent
     data class SetVibration(val value: Boolean) : AppIntent
     data class SetHideRetryLaterHint(val value: Boolean) : AppIntent

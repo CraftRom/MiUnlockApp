@@ -38,10 +38,18 @@ jobs:
         with:
           validate-wrappers: true
 
-      - run: ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 
       - uses: actions/upload-artifact@v4
         with:
           name: MiUnlockApp-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # Every screen rendered by the tests: visual changes are visible without a phone.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: app/build/screens
+          if-no-files-found: ignore

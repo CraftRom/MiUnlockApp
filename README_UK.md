@@ -15,13 +15,11 @@
 
 ## Знімки екрана
 
-Знімки показано з англійським інтерфейсом.
-
 <div align="center">
-  <img src="Screenshots/Mode%20selection.png" width="160" alt="Меню вибору режиму">
-  <img src="Screenshots/Bootloader%20unlock.png" width="160" alt="Розблокування завантажувача">
-  <img src="Screenshots/main.jpg" width="160" alt="Подання заявки">
-  <img src="Screenshots/settings.jpg" width="160" alt="Налаштування">
+  <img src="Screenshots/uk-home.png" width="180" alt="Головний екран">
+  <img src="Screenshots/uk-apply.png" width="180" alt="Подання заявки">
+  <img src="Screenshots/uk-unlock.png" width="180" alt="Розблокування">
+  <img src="Screenshots/uk-settings.png" width="180" alt="Налаштування">
 </div>
 
 ## Можливості
@@ -167,10 +165,6 @@ sudo systemctl restart waydroid-container
 - Якщо проксі налаштовано, його адреса й дані входу зберігаються локально на пристрої.
 - Без проксі дані акаунта надсилаються лише Xiaomi. Постачальник проксі може бачити метадані підключення, тому використовуйте лише проксі, якому довіряєте.
 
-## Обговорення
+## Ліцензія
 
-Питання та відгуки щодо оригінального застосунку — у [темі на 4PDA](https://4pda.to/forum/index.php?showtopic=1124335). Її відкриває кнопка 4PDA в шапці застосунку.
-
-## Походження й ліцензія
-
-Це форк [MiUnlockApp від Matvel007](https://github.com/Matvel007/MiUnlockApp). Проєкт поширюється за ліцензією [MIT](LICENSE).
+Проєкт поширюється за ліцензією [MIT](LICENSE).

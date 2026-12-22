@@ -2,77 +2,31 @@ package com.miunlock.app.auth
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.miunlock.app.MiUnlockApp
-import com.miunlock.app.R
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogLevel
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.defaultLanguage
 import com.miunlock.app.service.QrLoginService
+import com.miunlock.app.ui.LocalLanguage
+import com.miunlock.app.ui.LoginScreen
+import com.miunlock.app.ui.QrLoginScreen
 import com.miunlock.app.ui.pickLang
-import com.miunlock.app.ui.theme.MiOrange
 import com.miunlock.app.ui.theme.MiUnlockTheme
 import com.miunlock.app.unlock.UnlockApi
 import java.util.UUID
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MiLoginActivity : ComponentActivity() {
@@ -97,13 +51,8 @@ class MiLoginActivity : ComponentActivity() {
     private var mode = MODE_APPLY
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-        hideStatusBars()
         language = savedInstanceState?.getString("language") ?: intent.getStringExtra("language") ?: defaultLanguage()
         mode = savedInstanceState?.getString("mode") ?: intent.getStringExtra("mode") ?: MODE_APPLY
         account = savedInstanceState?.getString("account").orEmpty()
@@ -118,37 +67,31 @@ class MiLoginActivity : ComponentActivity() {
         retryMethod = savedInstanceState?.getString("retryMethod")
         setContent {
             MiUnlockTheme {
-                BackHandler(enabled = qrMode) { cancelQr() }
-                if (qrMode) {
-                    QrLoginScreen(
-                        bitmap = qrBitmap,
-                        status = qrStatus,
-                        working = working,
-                        language = language,
-                        onCancel = ::cancelQr,
-                    )
-                } else {
-                    LoginScreen(
-                        account = account,
-                        password = password,
-                        code = verificationCode,
-                        status = status,
-                        working = working,
-                        codeSent = codeSent,
-                        canResend = retryMethod != null,
-                        // Разблокировка — только вход по коду: сервис разблокировки
-                        // не принимает QR-сессию (у неё нет отметки подтверждения
-                        // входа, tsl=0), STS отвечает 401. В подаче QR остаётся.
-                        showQr = mode != MODE_UNLOCK,
-                        language = language,
-                        onAccountChange = { account = it },
-                        onPasswordChange = { password = it },
-                        onCodeChange = { verificationCode = it },
-                        onLogin = ::login,
-                        onResend = { retryMethod?.let { method -> lifecycleScope.launch { sendCode(method) } } },
-                        onQr = ::startQrLogin,
-                        onClose = ::finish,
-                    )
+                CompositionLocalProvider(LocalLanguage provides language) {
+                    BackHandler(enabled = qrMode) { cancelQr() }
+                    if (qrMode) {
+                        QrLoginScreen(bitmap = qrBitmap, status = qrStatus, onCancel = ::cancelQr)
+                    } else {
+                        LoginScreen(
+                            account = account,
+                            password = password,
+                            code = verificationCode,
+                            status = status,
+                            working = working,
+                            codeSent = codeSent,
+                            canResend = retryMethod != null,
+                            // Сервіс розблокування не приймає QR-сесію: у ній немає
+                            // позначки підтвердження входу (tsl=0), STS відповідає 401.
+                            showQr = mode != MODE_UNLOCK,
+                            onAccountChange = { account = it },
+                            onPasswordChange = { password = it },
+                            onCodeChange = { verificationCode = it },
+                            onLogin = ::login,
+                            onResend = { retryMethod?.let { method -> lifecycleScope.launch { sendCode(method) } } },
+                            onQr = ::startQrLogin,
+                            onClose = ::finish,
+                        )
+                    }
                 }
             }
         }
@@ -171,18 +114,6 @@ class MiLoginActivity : ComponentActivity() {
         // «ожидание входа» осталось бы висеть навсегда.
         if (qrMode) QrLoginService.stop(this)
         super.onDestroy()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideStatusBars()
-    }
-
-    private fun hideStatusBars() {
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
     }
 
     private fun login() {
@@ -536,182 +467,4 @@ class MiLoginActivity : ComponentActivity() {
         private const val SID_UNLOCK = "unlockApi"
 
     }
-}
-
-@Composable
-private fun LoginScreen(
-    account: String,
-    password: String,
-    code: String,
-    status: String,
-    working: Boolean,
-    codeSent: Boolean,
-    canResend: Boolean,
-    showQr: Boolean,
-    language: String,
-    onAccountChange: (String) -> Unit,
-    onPasswordChange: (String) -> Unit,
-    onCodeChange: (String) -> Unit,
-    onLogin: () -> Unit,
-    onResend: () -> Unit,
-    onQr: () -> Unit,
-    onClose: () -> Unit,
-) {
-    Box(Modifier.fillMaxSize()) {
-        PaperBackground()
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding(),
-            contentPadding = PaddingValues(start = 18.dp, top = 48.dp, end = 18.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item {
-                LoginCard {
-                    SectionTitle("01", pickLang(language, "ДАНІ АКАУНТА", "ACCOUNT DETAILS", "账号信息"))
-                    Text(
-                        pickLang(
-                            language,
-                            "Використовуйте Xiaomi ID, email або номер телефону. Пароль зберігається лише в пам’яті до закриття вікна.",
-                            "Use Xiaomi ID, email or phone. The password stays in memory only until this window is closed.",
-                            "请使用小米 ID、邮箱或手机号登录。密码仅在当前窗口打开期间保留在内存中，不会保存。",
-                        ),
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(account, onAccountChange, label = { Text(pickLang(language, "Xiaomi ID / email / телефон", "Xiaomi ID / email / phone", "小米 ID / 邮箱 / 手机号")) }, singleLine = true, enabled = !working, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
-                    Spacer(Modifier.height(8.dp))
-                    // Глазик: показать пароль, пока человек его набирает и сверяет.
-                    var showPassword by rememberSaveable { mutableStateOf(false) }
-                    OutlinedTextField(
-                        password,
-                        onPasswordChange,
-                        label = { Text(pickLang(language, "Пароль", "Password", "密码")) },
-                        singleLine = true,
-                        enabled = !working,
-                        visualTransformation = if (showPassword) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(
-                                    painterResource(
-                                        if (showPassword) R.drawable.ic_eye_off else R.drawable.ic_eye,
-                                    ),
-                                    contentDescription = if (showPassword) {
-                                        pickLang(language, "Приховати пароль", "Hide password", "隐藏密码")
-                                    } else {
-                                        pickLang(language, "Показати пароль", "Show password", "显示密码")
-                                    },
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    if (codeSent) {
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(code, onCodeChange, label = { Text(pickLang(language, "Код підтвердження", "Verification code", "验证码")) }, singleLine = true, enabled = !working, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Button(onLogin, Modifier.fillMaxWidth(), enabled = !working, colors = ButtonDefaults.buttonColors(containerColor = MiOrange), shape = RoundedCornerShape(14.dp)) {
-                        Text(
-                            if (working) {
-                                pickLang(language, "ОБРОБКА...", "PROCESSING...", "处理中...")
-                            } else if (codeSent) {
-                                pickLang(language, "ПЕРЕВІРИТИ КОД", "VERIFY CODE", "验证")
-                            } else {
-                                pickLang(language, "УВІЙТИ", "SIGN IN", "登录")
-                            }
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    // Xiaomi отказал из-за частых попыток — даём кнопку, чтобы
-                    // можно было повторить отправку, не вводя пароль заново.
-                    if (canResend) {
-                        OutlinedButton(onResend, Modifier.fillMaxWidth(), enabled = !working, shape = RoundedCornerShape(14.dp)) {
-                            Text(pickLang(language, "ОТРИМАТИ КОД ЗНОВУ", "SEND CODE AGAIN", "重新获取验证码"))
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    if (showQr) {
-                        OutlinedButton(onQr, Modifier.fillMaxWidth(), enabled = !working, shape = RoundedCornerShape(14.dp)) {
-                            Text(pickLang(language, "УВІЙТИ ЧЕРЕЗ QR", "SIGN IN VIA QR", "扫码登录"))
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    Text(status, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    // Человеку нужно знать заранее, куда придёт код, чтобы не ждать SMS.
-                    Text(
-                        pickLang(
-                            language,
-                            "Код надходить на пошту. Якщо пошта недоступна — Xiaomi надішле його на номер телефону.",
-                            "The code goes to your email first. If email is unavailable, Xiaomi sends it to your phone number instead.",
-                            "验证码将优先发送至绑定邮箱；若邮箱不可用，小米会改为发送至绑定手机号。",
-                        ),
-                        color = MaterialTheme.colorScheme.secondary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-            item { OutlinedButton(onClose, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text(pickLang(language, "ЗАКРИТИ", "CLOSE", "关闭")) } }
-        }
-    }
-}
-
-@Composable
-private fun QrLoginScreen(
-    bitmap: Bitmap?,
-    status: String,
-    working: Boolean,
-    language: String,
-    onCancel: () -> Unit,
-) {
-    Box(Modifier.fillMaxSize()) {
-        PaperBackground()
-        Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
-        ) {
-            LoginCard {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    SectionTitle("01", pickLang(language, "QR-ВХІД", "QR LOGIN", "扫码登录"))
-                    bitmap?.let {
-                        Image(it.asImageBitmap(), contentDescription = "QR", modifier = Modifier.size(280.dp))
-                        Spacer(Modifier.height(16.dp))
-                    }
-                    Text(status, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            OutlinedButton(onCancel, Modifier.fillMaxWidth(), enabled = !working, shape = RoundedCornerShape(14.dp)) {
-                Text(pickLang(language, "СКАСУВАТИ", "CANCEL", "取消"))
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoginCard(container: Color? = null, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().border(1.4.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f), RoundedCornerShape(22.dp)),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = container ?: MaterialTheme.colorScheme.surface),
-    ) { Column(Modifier.padding(17.dp), content = { content() }) }
-}
-
-@Composable
-private fun SectionTitle(number: String, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
-        Box(Modifier.size(34.dp).background(MiOrange, CircleShape), contentAlignment = Alignment.Center) { Text(number, color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp) }
-        Spacer(Modifier.width(10.dp))
-        Text(title, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-    }
-}
-
-@Composable
-private fun PaperBackground() {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
 }

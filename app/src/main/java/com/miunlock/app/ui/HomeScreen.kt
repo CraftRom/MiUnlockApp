@@ -1,225 +1,122 @@
 package com.miunlock.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.miunlock.app.ui.theme.MiOrange
+import com.miunlock.app.domain.AppState
 
-/**
- * Третий блок главного экрана — благодарность тем, кто помогал.
- *
- * Свёрнут по умолчанию: имена нужны не каждый раз, а место на экране
- * занимают. Кнопка раскрывает список и сворачивает его обратно.
- * Порядок имён — по вкладу, места не нумеруем.
- */
+/** Стартовий екран: вибір режиму та порядок дій. */
 @Composable
-private fun ThanksCard() {
-    // Переживает поворот экрана: раскрытый список не должен схлопываться.
-    var open by rememberSaveable { mutableStateOf(false) }
-    SketchCard {
-        SectionTitle("03", tr("ОКРЕМА ПОДЯКА", "SPECIAL THANKS", "特别鸣谢"))
-        Text(
-            tr(
-                "Застосунку допомогли ці люди.",
-                "These people helped the app happen.",
-                "感谢以下人员对本应用的帮助。",
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = { open = !open },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            Text(
-                if (open) {
-                    tr("ПРИХОВАТИ", "HIDE", "收起")
-                } else {
-                    tr("ПОКАЗАТИ СПИСОК", "SHOW THE LIST", "展开名单")
-                },
+fun HomeScreen(
+    state: AppState,
+    onApply: () -> Unit,
+    onUnlock: () -> Unit,
+    onConsole: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    AppScaffold(
+        title = "MiUnlockApp",
+        actions = {
+            IconButton(onClick = onConsole) {
+                Icon(Icons.AutoMirrored.Filled.List, tr("Журнал", "Log", "日志"))
+            }
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Filled.Settings, tr("Налаштування", "Settings", "设置"))
+            }
+        },
+    ) {
+        if (state.snapshot.phase.isRunning) {
+            item { ApplyStatus(state) }
+        }
+        item {
+            ModeCard(
+                icon = Icons.AutoMirrored.Filled.Send,
+                title = tr("Подання заявки", "Unlock application", "申请解锁资格"),
+                text = tr(
+                    "Надіслати запит на дозвіл одразу, щойно Xiaomi відкриє денну квоту.",
+                    "Request permission the moment Xiaomi opens the daily quota.",
+                    "在小米开放每日名额的瞬间提交申请。",
+                ),
+                onClick = onApply,
             )
         }
-        if (open) {
-            Spacer(Modifier.height(12.dp))
-            // Высота ограничена: список растёт вниз только до трёх строк,
-            // дальше прокручивается. Так раскрытие не выдавливает низ экрана.
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = THANKS_LIST_MAX_HEIGHT)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                thanksRows().forEach { row ->
-                    Row(Modifier.fillMaxWidth()) {
-                        row.forEach { name ->
-                            Text(
-                                name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(vertical = 4.dp, horizontal = 1.dp),
-                            )
-                        }
-                        // Добиваем строку пустыми ячейками: иначе в последнем
-                        // ряду имена растягиваются на всю ширину и колонки съезжают.
-                        repeat(THANKS_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
+        item {
+            ModeCard(
+                icon = Icons.Filled.Lock,
+                title = tr("Розблокування завантажувача", "Bootloader unlock", "解锁 Bootloader"),
+                text = tr(
+                    "Розблокувати інший телефон OTG-кабелем, без комп’ютера.",
+                    "Unlock another phone over an OTG cable, no computer needed.",
+                    "通过 OTG 数据线解锁另一台手机，无需电脑。",
+                ),
+                onClick = onUnlock,
+            )
+        }
+        item {
+            SectionCard(tr("Порядок дій", "How it works", "操作流程")) {
+                Steps(
+                    listOf(
+                        tr("Подайте заявку й дочекайтеся схвалення.", "Apply and wait for approval.", "提交申请并等待通过。"),
+                        tr(
+                            "На телефоні, який розблоковуєте, один раз прив’яжіть акаунт: Для розробників → Статус розблокування Mi.",
+                            "On the phone you are unlocking, bind the account once: Developer options → Mi Unlock status.",
+                            "在要解锁的手机上绑定一次账号：开发者选项 → 设备解锁状态。",
+                        ),
+                        tr("Зачекайте строк, який призначить Xiaomi.", "Wait for the period Xiaomi sets.", "等待小米规定的时间。"),
+                        tr("Розблокуйте завантажувач. Усі дані на тому телефоні буде стерто.", "Unlock the bootloader. All data on that phone will be erased.", "解锁 Bootloader，该手机上的所有数据将被清除。"),
+                    ),
+                )
             }
         }
     }
 }
 
-/** Имена по три в строку. Столбцы ничем не разделяем — только отступы. */
-private fun thanksRows(): List<List<String>> = THANKS.chunked(THANKS_COLUMNS)
-
-private const val THANKS_COLUMNS = 3
-
-/** Три строки списка: больше на этом экране не нужно, остальное — прокруткой. */
-private val THANKS_LIST_MAX_HEIGHT = 132.dp
-
-/**
- * Кто помогал. Порядок — по величине вклада, он и есть единственная
- * иерархия: места не показываем, чтобы не расставлять людей по номерам.
- */
-private val THANKS = listOf(
-    "san4ezzep",
-    "BarsOk",
-    "ded181966",
-    "Adizbey",
-    "mrmanson",
-    "Tatarin76",
-)
-
-/**
- * Стартовый экран: выбор режима. Открывается всегда при запуске.
- * Оформление то же, что в меню подачи заявки: те же карточки, кнопки и отступы.
- */
 @Composable
-fun HomeScreen(
-    version: String,
-    onApply: () -> Unit,
-    onUnlock: () -> Unit,
-    onGitHub: () -> Unit,
-    onForum: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+private fun ModeCard(icon: ImageVector, title: String, text: String, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        PaperBackground()
-        // При рисунке от края до края трёхкнопочная панель навигации (телефоны,
-        // Waydroid, Chromebook) ложится поверх низа окна и закрывает строку версии.
-        Column(
-            Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 20.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("MiUnlockApp", style = MaterialTheme.typography.displaySmall)
-                Spacer(Modifier.weight(1f))
-                ForumButton(onForum)
-                GithubButton(onGitHub)
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Icon(icon, null) }
             }
-
-            // Шапка и низ закреплены, середина занимает остаток высоты.
-            // Пока карточки влезают — они по центру, как раньше; когда нет
-            // (раскрытый список на маленьком экране) — прокручиваются.
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val area = maxHeight
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .heightIn(min = area),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    SketchCard {
-                        SectionTitle("01", tr("ПОДАННЯ ЗАЯВКИ", "UNLOCK APPLICATION", "申请解锁资格"))
-                        Text(
-                            tr(
-                                "Вхід у Mi Account, перевірка акаунта та надсилання заявки на розблокування.",
-                                "Mi Account sign-in, account check and sending the unlock application.",
-                                "登录小米账号、检查账号状态并自动提交解锁申请。",
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Button(
-                            onClick = onApply,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = MiOrange),
-                            shape = RoundedCornerShape(14.dp),
-                        ) { Text(tr("ПОДАТИ ЗАЯВКУ", "SUBMIT APPLICATION", "前往申请")) }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-
-                    SketchCard {
-                        SectionTitle("02", tr("РОЗБЛОКУВАННЯ ЗАВАНТАЖУВАЧА", "BOOTLOADER UNLOCK", "解锁 Bootloader"))
-                        Text(
-                            tr(
-                                "Розблокуйте телефон просто з цього телефона: підключіть його OTG-кабелем. Комп’ютер не потрібен.",
-                                "Unlock a phone right from this phone: connect it with an OTG cable. No computer needed.",
-                                "直接用本机解锁另一台手机：通过 OTG 数据线连接，无需电脑。",
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = onUnlock,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                        ) { Text(tr("ПЕРЕЙТИ ДО РОЗБЛОКУВАННЯ", "GO TO UNLOCK", "前往解锁")) }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-
-                    ThanksCard()
-                }
+            Column(
+                Modifier.weight(1f).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                BodyText(text)
             }
-
-            DoodleDividerHorizontal(height = 16)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                tr("версія $version", "version $version", "版本 $version"),
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.secondary,
-            )
-            Spacer(Modifier.height(6.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -3,10 +3,10 @@ package com.miunlock.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.Credentials
-import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.data.AuthDump
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.unlock.AccountStatus
@@ -83,11 +83,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             is AppIntent.SetDelay -> updateSettings { copy(delayMs = intent.value, autoDelay = false) }
             AppIntent.EnableAutoDelay -> updateSettings { copy(autoDelay = true) }
             is AppIntent.SetRepeatDaily -> updateSettings { copy(repeatDaily = intent.value) }
-            is AppIntent.SetProxyType -> updateSettings { copy(proxyType = intent.value) }.also { proxyStatus.value = "Проксі не перевірено" }
-            is AppIntent.SetProxyHost -> updateProxy { copy(host = intent.value) }
-            is AppIntent.SetProxyPort -> updateProxy { copy(port = intent.value.toIntOrNull() ?: 0) }
-            is AppIntent.SetProxyUsername -> updateProxy { copy(username = intent.value) }
-            is AppIntent.SetProxyPassword -> updateProxy { copy(password = intent.value) }
+            is AppIntent.SetProxy -> {
+                // Адресу зберігаємо й для вимкненого проксі, щоб не вводити її знову.
+                updateSettings { copy(proxyType = intent.value.type, httpProxy = intent.value.copy(type = ProxyType.HTTP)) }
+                proxyStatus.value = "Проксі не перевірено"
+            }
             is AppIntent.SetAutoResume -> updateSettings { copy(autoResume = intent.value) }
             is AppIntent.SetVibration -> updateSettings { copy(vibration = intent.value) }
             is AppIntent.SetHideRetryLaterHint -> updateSettings { copy(hideRetryLaterHint = intent.value) }
@@ -229,16 +229,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // База — из хранилища, а не из state: до первой эмиссии там дефолты,
         // и сохранение затёрло бы токен и deviceId.
         viewModelScope.launch { app.container.settingsStore.update(transform) }
-    }
-
-    private fun updateProxy(transform: com.miunlock.app.domain.ProxySettings.() -> com.miunlock.app.domain.ProxySettings) {
-        proxyStatus.value = "Проксі не перевірено"
-        updateSettings {
-            when (proxyType) {
-                com.miunlock.app.domain.ProxyType.HTTP -> copy(httpProxy = httpProxy.transform())
-                com.miunlock.app.domain.ProxyType.NONE -> this
-            }
-        }
     }
 
     private fun proxyError(error: Exception): String = error.message ?: "невідома"

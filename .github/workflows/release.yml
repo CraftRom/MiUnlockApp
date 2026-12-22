@@ -23,8 +23,7 @@ permissions:
 
 env:
   RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
-  # Last upstream (Matvel007) commit before the fork's own changes. The first
-  # release starts its changelog here instead of listing the whole history.
+  # The first release starts its changelog here instead of listing the whole history.
   CHANGELOG_BASE: 2a28d2b9b0d90a94a95acb3b911f25fdb07eceda
   LC_ALL: C.UTF-8 # test class names contain Cyrillic
 

@@ -6,7 +6,7 @@
 
 [![English](https://img.shields.io/badge/README-English-ff6900)](README.md)
 [![Українська](https://img.shields.io/badge/README-%D0%A3%D0%BA%D1%80%D0%B0%D1%97%D0%BD%D1%81%D1%8C%D0%BA%D0%B0-ff6900)](README_UK.md)
-[![版本](https://img.shields.io/badge/%E7%89%88%E6%9C%AC-1.5-ff6900)](https://github.com/Matvel007/MiUnlockApp/releases)
+[![版本](https://img.shields.io/badge/%E7%89%88%E6%9C%AC-GitHub-ff6900)](https://github.com/CraftRom/MiUnlockApp/releases)
 
 </div>
 
@@ -18,10 +18,10 @@
 ## 界面截图
 
 <div align="center">
-  <img src="Screenshots/模式选择.png" width="160" alt="模式选择">
-  <img src="Screenshots/解锁%20Bootloader.png" width="160" alt="解锁 Bootloader">
-  <img src="Screenshots/申请模式.jpg" width="160" alt="申请模式">
-  <img src="Screenshots/设置界面.jpg" width="160" alt="设置界面">
+  <img src="Screenshots/zh-home.png" width="180" alt="主页">
+  <img src="Screenshots/zh-apply.png" width="180" alt="申请">
+  <img src="Screenshots/zh-unlock.png" width="180" alt="解锁">
+  <img src="Screenshots/zh-settings.png" width="180" alt="设置">
 </div>
 
 ## 功能特点
@@ -121,16 +121,7 @@
 - 如配置了代理，代理地址与凭据仅保存在本地设备中，用于将小米 API 请求通过所选代理转发。
 - 未配置代理时，账号相关请求仅直接发送至小米官方服务器。代理服务商可能看到连接元数据，因此请仅使用您信任的代理。
 
-## 社区交流
-
-问题反馈、测试版与讨论请前往 [4PDA 论坛专帖](https://4pda.to/forum/index.php?showtopic=1124335)。应用顶部栏设有 4PDA 按钮，点击即可直接打开。
-
 ## 开源许可
 
 本项目基于 [MIT 许可证](LICENSE) 开源发布。
 
-<div align="center">
-
-使用 ChatGPT 5.6 Terra 与 DeepSeek-V4.1 Flash 为 Android 打造 ❤️
-
-</div>

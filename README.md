@@ -6,7 +6,7 @@
 
 [![Українська](https://img.shields.io/badge/README-%D0%A3%D0%BA%D1%80%D0%B0%D1%97%D0%BD%D1%81%D1%8C%D0%BA%D0%B0-ff6900)](README_UK.md)
 [![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-ff6900)](README_ZH.md)
-[![Version](https://img.shields.io/badge/version-1.5-ff6900)](https://github.com/Matvel007/MiUnlockApp/releases)
+[![Version](https://img.shields.io/badge/releases-GitHub-ff6900)](https://github.com/CraftRom/MiUnlockApp/releases)
 
 </div>
 
@@ -18,10 +18,10 @@
 ## Screenshots
 
 <div align="center">
-  <img src="Screenshots/Mode%20selection.png" width="160" alt="Mode selection">
-  <img src="Screenshots/Bootloader%20unlock.png" width="160" alt="Bootloader unlock">
-  <img src="Screenshots/main.jpg" width="160" alt="Application mode">
-  <img src="Screenshots/settings.jpg" width="160" alt="Settings screen">
+  <img src="Screenshots/en-home.png" width="180" alt="Home">
+  <img src="Screenshots/en-apply.png" width="180" alt="Application">
+  <img src="Screenshots/en-unlock.png" width="180" alt="Bootloader unlock">
+  <img src="Screenshots/en-settings.png" width="180" alt="Settings">
 </div>
 
 ## What It Does
@@ -175,19 +175,9 @@ account-and-device pair is unique, so a link made on another phone does not coun
 - If configured, proxy address and credentials are kept locally on the device to use the chosen proxy for Xiaomi API requests.
 - Without a configured proxy, account details are sent only to Xiaomi. A proxy provider can observe connection metadata; use only a proxy you trust.
 
-## Community
-
-Questions, test builds and feedback live in the [4PDA thread](https://4pda.to/forum/index.php?showtopic=1124335). The app has a 4PDA button in the header that opens it.
-
 ## License
 
 This project is available under the [MIT License](LICENSE).
-
-<div align="center">
-
-Made for Android with ChatGPT 5.6 Terra and DeepSeek-V4.1 Flash ❤️
-
-</div>
 
 ## Builds And Releases
 

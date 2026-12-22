@@ -1,530 +1,368 @@
 package com.miunlock.app.ui
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Text
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.activity.compose.BackHandler
+import android.Manifest
 import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import android.Manifest
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
-import com.miunlock.app.R
 import com.miunlock.app.auth.MiLoginActivity
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.RunPhase
-import com.miunlock.app.ui.theme.MiOrange
-import com.miunlock.app.ui.theme.MiOrangeSoft
-import android.os.Build
-import android.os.Bundle
-import android.os.PowerManager
-import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import com.miunlock.app.domain.ProxyType
-import com.miunlock.app.data.DebugLog
-import com.miunlock.app.ui.theme.MiUnlockTheme
-import com.miunlock.app.ui.BackArrow
-import com.miunlock.app.ui.LocalLanguage
-import com.miunlock.app.ui.RootScreen
-import com.miunlock.app.ui.tr
-import kotlinx.coroutines.delay
+import com.miunlock.app.domain.SubmitTiming
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+/** Годинник екрана; підміняється в тестах, щоб знімки були сталими. */
+val LocalNow = staticCompositionLocalOf<() -> Instant> { Instant::now }
 
 @Composable
-fun MiUnlockScreen(state: AppState, dispatch: (AppIntent) -> Unit, onHome: () -> Unit = {}) {
-    val snackbar = remember { SnackbarHostState() }
+fun ApplyScreen(
+    state: AppState,
+    dispatch: (AppIntent) -> Unit,
+    onBack: () -> Unit,
+    onConsole: () -> Unit,
+    onSettings: () -> Unit,
+) {
     val context = LocalContext.current
-    var showSettings by rememberSaveable { mutableStateOf(false) }
-    var showConsole by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = true) {
-        when {
-            showConsole -> showConsole = false
-            showSettings -> showSettings = false
-            else -> onHome()
+    val language = LocalLanguage.current
+    val snackbar = remember { SnackbarHostState() }
+    val running = state.snapshot.phase.isRunning
+    val signedIn = state.settings.credentials.isValid
+
+    // Дозвіл просимо тоді, коли він потрібен — під час запуску. Відмова подачі
+    // не скасовує: служба працює й без видимого сповіщення.
+    val startAfterPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { dispatch(AppIntent.Start) }
+    val start = {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            startAfterPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            dispatch(AppIntent.Start)
         }
     }
-    val openNotificationSettings = {
-        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        })
-    }
-    val notificationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (!granted) openNotificationSettings()
+    val signIn = {
+        context.startActivity(Intent(context, MiLoginActivity::class.java).putExtra("language", language))
     }
 
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
     LaunchedEffect(state.snackbar) {
         state.snackbar?.let {
-            snackbar.showSnackbar(localizedMessage(it, state.settings.language))
+            snackbar.showSnackbar(localizedMessage(it, language))
             dispatch(AppIntent.DismissMessage)
         }
     }
 
-    Scaffold(
+    AppScaffold(
+        title = tr("Подання заявки", "Unlock application", "申请解锁资格"),
+        onBack = onBack,
+        actions = {
+            IconButton(onClick = onConsole) { Icon(Icons.AutoMirrored.Filled.List, tr("Журнал", "Log", "日志")) }
+            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, tr("Налаштування", "Settings", "设置")) }
+        },
         snackbarHost = { SnackbarHost(snackbar) },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            PaperBackground()
-            if (showConsole) {
-                ConsoleScreen(onBack = { showConsole = false })
-                return@Box
-            }
-            if (showSettings) {
-                SettingsScreen(state, dispatch, onBack = { showSettings = false }, onBatterySettings = {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                            data = Uri.parse("package:${context.packageName}")
-                        })
+        bottomActions = {
+            when {
+                running -> Button(
+                    onClick = { dispatch(AppIntent.Stop) },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                ) { Text(tr("Зупинити", "Stop", "停止")) }
+
+                !signedIn -> PrimaryButton(
+                    tr("Увійти в Mi Account", "Sign in to Mi Account", "登录小米账号"),
+                    onClick = signIn,
+                    modifier = Modifier.weight(1f),
+                )
+
+                else -> {
+                    OutlinedButton(
+                        onClick = { dispatch(AppIntent.CheckNow) },
+                        enabled = !state.isBusy,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Text(if (state.isBusy) tr("Перевіряю…", "Checking…", "检查中…") else tr("Перевірити", "Check", "检查"))
                     }
-                }, onNotificationSettings = {
-                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        openNotificationSettings()
-                    }
-                })
-                return@Box
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                item { Header(onHome = onHome, onConsole = { showConsole = true },
-                    onSettings = { showSettings = true },
-                    onGitHub = { openLink(context, REPO_URL) },
-                    onForum = { openLink(context, FORUM_URL) }) }
-                item { DualClockCard() }
-                item { StatusCard(state) }
-                item { SchedulerCard(state, dispatch) }
-                item {
-                    AccountCard(
-                        state = state,
-                        onLogin = { context.startActivity(Intent(context, MiLoginActivity::class.java).putExtra("language", state.settings.language)) },
+                    PrimaryButton(
+                        tr("Запустити", "Start", "启动"),
+                        onClick = start,
+                        enabled = !state.isBusy,
+                        modifier = Modifier.weight(1f),
                     )
                 }
-                item { Spacer(Modifier.height(24.dp)) }
             }
-        }
-    }
-
-    // Окно-предупреждение: показывается при входе в меню и повторно на каждый
-    // ответ «попробуйте завтра». Пока человек не отметил «больше не показывать».
-    var retryHintDismissed by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.snapshot.retryLater) {
-        // Новый такой ответ — повод напомнить снова, даже если окно уже закрывали.
-        if (state.snapshot.retryLater) retryHintDismissed = false
-    }
-    if (!state.settings.hideRetryLaterHint && !retryHintDismissed) {
-        RetryLaterDialog(
-            // Заголовок зависит от повода: до подачи это предупреждение,
-            // после ответа — объяснение, что ответ не означает отказ.
-            afterAnswer = state.snapshot.retryLater,
-        ) { dontShowAgain ->
-            if (dontShowAgain) dispatch(AppIntent.SetHideRetryLaterHint(true))
-            retryHintDismissed = true
-        }
-    }
-}
-
-@Composable
-private fun Header(
-    onHome: () -> Unit = {},
-    onConsole: () -> Unit,
-    onSettings: () -> Unit,
-    onGitHub: () -> Unit,
-    onForum: () -> Unit,
-) {
-    // Заголовок не пишем: длинное имя не влезает в строку и выдавливает значки.
-    // Порядок значков тот же, что в режиме разблокировки.
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onHome) { BackArrow() }
-        Spacer(Modifier.weight(1f))
-        ForumButton(onClick = onForum)
-        GithubButton(onClick = onGitHub)
-        IconButton(onClick = onConsole) {
-            ConsoleIcon(MaterialTheme.colorScheme.onSurface)
-        }
-        IconButton(onClick = onSettings) { GearIcon() }
-    }
-}
-
-@Composable
-private fun PencilLogo() {
-    val transition = rememberInfiniteTransition(label = "pencil")
-    val angle by transition.animateFloat(
-        initialValue = -3f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
-        label = "angle",
-    )
-    Box(
-        Modifier.size(64.dp).rotate(angle).background(MiOrange, RoundedCornerShape(20.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(38.dp)) {
-            val ink = Color.White
-            drawLine(ink, Offset(size.width * .25f, size.height * .78f), Offset(size.width * .75f, size.height * .28f), 7f, StrokeCap.Round)
-            val p = Path().apply {
-                moveTo(size.width * .18f, size.height * .86f)
-                lineTo(size.width * .28f, size.height * .66f)
-                lineTo(size.width * .38f, size.height * .76f)
-                close()
-            }
-            drawPath(p, ink)
-            drawLine(Color(0xFFFFD3B5), Offset(size.width * .68f, size.height * .21f), Offset(size.width * .81f, size.height * .34f), 8f, StrokeCap.Round)
-        }
-    }
-}
-
-@Composable
-private fun DualClockCard() {
-    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            tick = System.currentTimeMillis()
-            delay(250)
-        }
-    }
-    val instant = Instant.ofEpochMilli(tick)
-    val format = DateTimeFormatter.ofPattern("HH:mm:ss")
-    val date = DateTimeFormatter.ofPattern(
-        "dd MMM, EEE",
-        when (LocalLanguage.current) {
-            "en" -> Locale.US
-            "zh" -> Locale.SIMPLIFIED_CHINESE
-            else -> Locale("uk")
         },
-    )
-    val localZone = ZoneId.systemDefault()
-    val beijingZone = ZoneId.of("Asia/Shanghai")
-    val local = instant.atZone(localZone)
-    val beijing = instant.atZone(beijingZone)
-
-    SketchCard {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            ClockBlock(tr("МІСЦЕВИЙ", "LOCAL", "本地时间"), local.format(format), local.format(date), Modifier.weight(1f))
-            DoodleDivider()
-            ClockBlock(tr("ПЕКІН", "BEIJING", "北京时间"), beijing.format(format), "GMT+8 · ${beijing.format(date)}", Modifier.weight(1f))
+    ) {
+        item { ApplyStatus(state) }
+        item { QuotaCard() }
+        if (signedIn) item { AccountCard(state.hasDeviceToken, enabled = !running, onLogin = signIn) }
+        item { TimingCard(state, dispatch, enabled = !running) }
+        item {
+            ExpandableCard(tr("Якщо відповідь — «спробуйте завтра»", "If the answer is “try tomorrow”", "如果提示“请明天再试”")) {
+                RetryLaterText()
+            }
         }
     }
-}
 
-@Composable
-private fun ClockBlock(title: String, time: String, subtitle: String, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, color = MiOrange, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.4.sp)
-        Text(time, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 24.sp)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary, textAlign = TextAlign.Center)
+    // Нова така відповідь — привід нагадати знову, навіть якщо вікно вже закривали.
+    var dismissed by rememberSaveable(state.snapshot.retryLater) { mutableStateOf(false) }
+    if (state.snapshot.retryLater && !running && !state.settings.hideRetryLaterHint && !dismissed) {
+        HintDialog(
+            title = tr("Це ще не відмова", "This is not a rejection yet", "这并不代表申请失败"),
+            onClose = { dontShowAgain ->
+                if (dontShowAgain) dispatch(AppIntent.SetHideRetryLaterHint(true))
+                dismissed = true
+            },
+        ) { RetryLaterText() }
     }
 }
 
+/** Поточний стан подання; показується також на головному екрані. */
 @Composable
-private fun StatusCard(state: AppState) {
+fun ApplyStatus(state: AppState) {
     val snapshot = state.snapshot
-    val language = LocalLanguage.current
-    val running = snapshot.phase in setOf(RunPhase.CHECKING, RunPhase.WAITING, RunPhase.WARMING, RunPhase.SENDING)
-    val missingCredentials = !state.settings.credentials.isValid && snapshot.phase == RunPhase.IDLE
-    val color = when (snapshot.phase) {
-        RunPhase.SUCCESS -> Color(0xFF239B56)
-        RunPhase.ERROR -> MaterialTheme.colorScheme.error
-        RunPhase.IDLE, RunPhase.STOPPED -> if (missingCredentials) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
-        else -> MiOrange
+    val needsSignIn = !state.settings.credentials.isValid && snapshot.phase == RunPhase.IDLE
+    val tone = when {
+        needsSignIn -> Tone.NEUTRAL
+        snapshot.phase.isRunning -> Tone.ACTIVE
+        snapshot.phase == RunPhase.SUCCESS -> Tone.SUCCESS
+        snapshot.phase == RunPhase.ERROR -> if (snapshot.retryLater) Tone.WARNING else Tone.ERROR
+        else -> Tone.NEUTRAL
     }
-    SketchCard(container = MaterialTheme.colorScheme.primaryContainer) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(48.dp).background(color.copy(alpha = .14f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (running) CircularProgressIndicator(Modifier.size(25.dp), strokeWidth = 3.dp, color = color)
-                else Text(if (snapshot.phase == RunPhase.SUCCESS) "✓" else "●", color = color, fontSize = 24.sp, fontWeight = FontWeight.Black)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (missingCredentials) tr("Потрібен вхід", "Sign in required", "需要登录") else phaseTitle(snapshot.phase),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = color,
-                )
-                AnimatedContent(
-                    if (missingCredentials) tr("Увійдіть у Mi Account", "Sign in to Mi Account", "请登录小米账号") else localizedMessage(snapshot.message, language),
-                    label = "status",
-                ) { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                snapshot.target?.let {
-                    val target = it.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm:ss.SSS"))
-                    Text("${tr("Старт", "Start", "发送时间")}: $target", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SchedulerCard(state: AppState, dispatch: (AppIntent) -> Unit) {
-    val running = state.snapshot.phase in setOf(RunPhase.CHECKING, RunPhase.WAITING, RunPhase.WARMING, RunPhase.SENDING)
-    SketchCard {
-        SectionTitle("01", tr("ТОЧНИЙ ЗАПУСК", "PRECISE START", "准时发送"))
+    StatusBanner(
+        tone,
+        if (needsSignIn) tr("Потрібен вхід", "Sign-in required", "需要登录") else phaseTitle(snapshot.phase),
+    ) {
         Text(
-            tr(
-                "Заявка піде так, щоб дійти до Xiaomi одразу після 00:00 за Пекіном. Час звіряється через NTP, випередження вимірюється просто перед надсиланням.",
-                "The request is timed to reach Xiaomi right after midnight in Beijing. The clock is checked over NTP and the advance is measured just before sending.",
-                "申请会在北京时间 00:00 刚过时到达小米服务器。时间通过 NTP 校准，提前量在发送前实时测量。",
-            ),
-        )
-        Spacer(Modifier.height(12.dp))
-        val auto = state.settings.autoDelay
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${tr("Випередження", "Advance", "提前量")}: " +
-                    (if (auto) tr("авто", "auto", "自动") + " · " else "") + "${state.settings.delayMs} ms",
-                modifier = Modifier.weight(1f),
-                fontWeight = FontWeight.Bold,
-            )
-            if (!auto) {
-                TextButton(onClick = { dispatch(AppIntent.EnableAutoDelay) }, enabled = !running) {
-                    Text(tr("ПОВЕРНУТИ АВТО", "USE AUTO", "恢复自动"))
-                }
-            }
-        }
-        Slider(
-            value = state.settings.delayMs.toFloat(),
-            onValueChange = { dispatch(AppIntent.SetDelay((it / 50).roundToInt() * 50)) },
-            valueRange = 0f..3000f,
-            steps = 59,
-            enabled = !running,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
-                onClick = { dispatch(AppIntent.CheckNow) },
-                modifier = Modifier.weight(1f),
-                enabled = !state.isBusy && !running,
-                shape = RoundedCornerShape(14.dp),
-            ) { Text(if (state.isBusy) tr("Перевіряю…", "Checking…", "检查中…") else tr("Перевірити", "Check", "检查")) }
-            Button(
-                onClick = { dispatch(if (running) AppIntent.Stop else AppIntent.Start) },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = if (running) MaterialTheme.colorScheme.error else MiOrange),
-                shape = RoundedCornerShape(14.dp),
-            ) { Text(if (running) tr("Зупинити", "Stop", "停止") else tr("Запустити", "Start", "启动")) }
-        }
-    }
-}
-
-@Composable
-private fun AccountCard(
-    state: AppState,
-    onLogin: () -> Unit,
-) {
-    SketchCard {
-        SectionTitle("02", tr("АКАУНТ XIAOMI", "XIAOMI ACCOUNT", "小米账号"))
-        Text(
-            if (state.settings.credentials.isValid) tr("Сесію Mi Community підключено", "Mi Community session connected", "小米社区会话已连接")
-            else tr("Увійдіть через Xiaomi Account, щоб отримати сесію Mi Community.", "Sign in to Xiaomi Account to get a Mi Community session.", "登录小米账号以获取小米社区会话。"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (state.settings.credentials.isValid) Color(0xFF239B56) else MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(10.dp))
-        Button(
-            onClick = onLogin,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = MiOrange),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            Text(if (state.settings.credentials.isValid) tr("ЗМІНИТИ / ОНОВИТИ ВХІД", "CHANGE / REFRESH SIGN-IN", "更换 / 刷新登录") else tr("УВІЙТИ В MI ACCOUNT", "SIGN IN TO MI ACCOUNT", "登录小米账号"))
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            if (state.hasDeviceToken) {
+            if (needsSignIn) {
                 tr(
-                    "Залишок очікування зчитується за збереженим токеном телефона — підключати його не потрібно.",
+                    "Увійдіть, щоб перевірити акаунт і подати заявку.",
+                    "Sign in to check the account and apply.",
+                    "请登录以检查账号并提交申请。",
+                )
+            } else if (snapshot.phase == RunPhase.IDLE) {
+                tr(
+                    "Запустіть заздалегідь: застосунок сам дочекається квоти й надішле заявку.",
+                    "Start in advance: the app waits for the quota and sends the application itself.",
+                    "请提前启动：应用会自动等待名额开放并提交申请。",
+                )
+            } else {
+                localizedMessage(snapshot.message, LocalLanguage.current)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        snapshot.target?.let {
+            Text(
+                tr("Надсилання: ", "Sending at: ", "发送时间：") + it.atZone(ZoneId.systemDefault()).format(TARGET_FORMAT),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+/** Скільки лишилося до нової квоти й котра це година за місцевим часом. */
+@Composable
+private fun QuotaCard() {
+    val clock = LocalNow.current
+    val now by produceState(clock()) {
+        while (true) {
+            value = clock()
+            delay(1_000L - value.toEpochMilli() % 1_000)
+        }
+    }
+    val midnight = SubmitTiming.nextMidnight(now)
+    val left = Duration.between(now, midnight).seconds
+    SectionCard(tr("Наступна квота", "Next quota", "下一轮名额"), icon = Icons.Filled.DateRange) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "%02d:%02d:%02d".format(Locale.ROOT, left / 3600, left / 60 % 60, left % 60),
+                // Цифри однакової ширини: рядок не «дихає» щосекунди.
+                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.primary,
+            )
+            val local = midnight.atZone(ZoneId.systemDefault()).format(TIME_FORMAT)
+            Text(
+                tr(
+                    "Відкриється о $local за вашим часом\n(00:00 за Пекіном)",
+                    "Opens at $local your time\n(00:00 in Beijing)",
+                    "本地时间 $local 开放\n（北京时间 00:00）",
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountCard(hasDeviceToken: Boolean, enabled: Boolean, onLogin: () -> Unit) {
+    SectionCard(tr("Акаунт підключено", "Account connected", "账号已连接"), icon = Icons.Filled.AccountCircle, trailing = {
+        TextButton(onClick = onLogin, enabled = enabled) { Text(tr("Змінити", "Change", "更换")) }
+    }) {
+        BodyText(
+            if (hasDeviceToken) {
+                tr(
+                    "Залишок очікування зчитується за збереженим токеном телефона — підключати його знову не потрібно.",
                     "The remaining waiting time is read from the saved device token — no need to reconnect the phone.",
                     "剩余等待时间可通过已保存的设备令牌读取，无需重新连接手机。",
                 )
             } else {
                 tr(
-                    "Щоб бачити залишок очікування, один раз підключіть телефон у fastboot у режимі розблокування.",
-                    "To see the remaining waiting time, connect the phone in fastboot once in the unlock mode.",
-                    "如需查看剩余等待时间，请在解锁模式下将手机进入 fastboot 连接一次。",
+                    "Щоб бачити, скільки годин лишилося чекати, один раз підключіть телефон у режимі розблокування.",
+                    "To see how many hours are left to wait, connect the phone once in the unlock mode.",
+                    "如需查看剩余等待时间，请在解锁模式下连接一次手机。",
                 )
             },
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.secondary,
         )
     }
 }
 
 @Composable
-private fun RetryLaterDialog(afterAnswer: Boolean, onAccept: (Boolean) -> Unit) {
-    var dontShowAgain by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = { onAccept(false) },
-        title = {
+private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit, enabled: Boolean) {
+    val settings = state.settings
+    SectionCard(tr("Момент надсилання", "Send timing", "发送时机")) {
+        SwitchRow(
+            title = tr("Розраховувати автоматично", "Calculate automatically", "自动计算"),
+            supporting = tr(
+                "Затримка до Xiaomi вимірюється просто перед надсиланням.",
+                "The delay to Xiaomi is measured just before sending.",
+                "发送前实时测量到小米服务器的延迟。",
+            ),
+            checked = settings.autoDelay,
+            enabled = enabled,
+            onChange = { dispatch(if (it) AppIntent.EnableAutoDelay else AppIntent.SetDelay(settings.delayMs)) },
+        )
+        if (!settings.autoDelay) {
+            // Під час перетягування значення живе тут, у сховище йде підсумок.
+            var dragged by remember(settings.delayMs) { mutableStateOf(settings.delayMs.toFloat()) }
             Text(
-                if (afterAnswer) {
-                    tr("Відповідь «спробуйте завтра»", "“Try tomorrow” answer", "关于“请明天再试”的提示")
-                } else {
-                    tr("Важливо знати перед поданням", "Important before you apply", "申请前须知")
-                },
+                tr("Випередження: ", "Advance: ", "提前量：") + "${dragged.roundToInt()} " + tr("мс", "ms", "毫秒"),
+                style = MaterialTheme.typography.bodyLarge,
             )
-        },
+            Slider(
+                value = dragged,
+                onValueChange = { dragged = (it / DELAY_STEP).roundToInt() * DELAY_STEP },
+                onValueChangeFinished = { dispatch(AppIntent.SetDelay(dragged.roundToInt())) },
+                valueRange = 0f..SubmitTiming.MAX_ADVANCE_MS.toFloat(),
+                enabled = enabled,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RetryLaterText() {
+    BodyText(
+        tr(
+            "Сервери Xiaomi інколи відповідають помилкою, хоча дозвіл насправді вже видано.",
+            "Xiaomi servers sometimes answer with an error even though the permission has been granted.",
+            "小米服务器有时会在实际已授予资格的情况下返回错误。",
+        ),
+    )
+    BodyText(
+        tr(
+            "Щоб перевірити, на телефоні відкрийте Налаштування → Додаткові налаштування → Для розробників → " +
+                "Статус розблокування Mi → «Додати акаунт і пристрій». Якщо акаунт прив’язався, дозвіл є.",
+            "To check, on the phone open Settings → Additional settings → Developer options → " +
+                "Mi Unlock status → “Add account and device”. If the account binds, you have the permission.",
+            "确认方法：在手机上打开“设置 → 更多设置 → 开发者选项 → 设备解锁状态”，点击“绑定账号和设备”。绑定成功即表示已获得资格。",
+        ),
+    )
+    BodyText(
+        tr(
+            "Прив’язуйте лише один раз: повторна прив’язка починає відлік заново.",
+            "Bind only once: binding again restarts the countdown.",
+            "请仅绑定一次：重复绑定会重新开始倒计时。",
+        ),
+    )
+}
+
+/** Підказка з прапорцем «більше не показувати». */
+@Composable
+fun HintDialog(title: String, onClose: (dontShowAgain: Boolean) -> Unit, content: @Composable () -> Unit) {
+    var dontShowAgain by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { onClose(false) },
+        title = { Text(title) },
         text = {
+            // Прапорець поза прокруткою: довгий текст не повинен його ховати.
             Column {
-                Text(
-                    tr(
-                        "Якщо після подання з’явиться відповідь «спробуйте пізніше» або «спробуйте завтра», " +
-                            "це ще не відмова. На серверах Xiaomi бувають збої: заявка насправді " +
-                            "проходить і дозвіл видається, а застосунок показує помилку.",
-                        "If the app answers “try later” or “try tomorrow” after applying, it is not a " +
-                            "rejection yet. Xiaomi's servers sometimes glitch: the request actually " +
-                            "goes through and permission is granted, while the app shows an error.",
-                        "如果提交后收到“请稍后再试”或“请明天再试”，这并不一定代表申请失败。小米服务器有时会在实际已发放解锁资格的情况下仍返回名额已满或报错提示。",
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    tr(
-                        "Як перевірити: на телефоні відкрийте Налаштування → Додаткові налаштування → " +
-                            "Для розробників → Статус Mi Unlock → кнопка «Додати акаунт і пристрій». " +
-                            "Якщо акаунт прив’язався — дозвіл у вас є.",
-                        "To check: on the phone open Settings → Additional settings → Developer options → " +
-                            "Mi Unlock status → the “Add account and device” button. If the account binds, " +
-                            "you have permission.",
-                        "确认方法：在手机上打开“设置 → 更多设置 → 开发者选项 → 设备解锁状态”，点击“绑定账号和设备”。如果能够成功绑定，说明已获得解锁资格。",
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    tr(
-                        "Прив’язка можлива лише після видачі дозволу. " +
-                            "Не прив’язуйте повторно — відлік почнеться заново.",
-                        "Binding works only after permission is granted. " +
-                            "Do not bind again — the countdown restarts.",
-                        "只有获得资格后才能绑定设备。绑定后请勿重复点击绑定，否则等待倒计时会重新开始。",
-                    ),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowAgain, onCheckedChange = { dontShowAgain = it })
-                    Text(
-                        tr("Більше не показувати", "Do not show again", "不再显示"),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                DialogBody(Modifier.weight(1f, fill = false), content)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .toggleable(dontShowAgain, role = Role.Checkbox) { dontShowAgain = it }
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = dontShowAgain, onCheckedChange = null)
+                    BodyText(tr("  Більше не показувати", "  Do not show again", "  不再显示"))
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onAccept(dontShowAgain) }) {
-                Text(tr("ПРИЙНЯТИ", "ACCEPT", "知道了"), fontWeight = FontWeight.Black)
-            }
+            TextButton(onClick = { onClose(dontShowAgain) }) { Text(tr("Зрозуміло", "Got it", "知道了")) }
         },
     )
 }
 
 @Composable
 private fun phaseTitle(phase: RunPhase) = when (phase) {
-    RunPhase.IDLE -> tr("Готовий до роботи", "Ready", "就绪")
+    RunPhase.IDLE -> tr("Готово до запуску", "Ready", "就绪")
     RunPhase.CHECKING -> tr("Перевірка", "Checking", "正在检查")
-    RunPhase.WAITING -> tr("Очікування", "Waiting", "等待窗口")
+    RunPhase.WAITING -> tr("Очікування квоти", "Waiting for the quota", "等待名额开放")
     RunPhase.WARMING -> tr("Фінальна підготовка", "Final preparation", "连接预热")
     RunPhase.SENDING -> tr("Надсилання", "Sending", "正在提交")
     RunPhase.SUCCESS -> tr("Успішно", "Success", "成功")
@@ -532,195 +370,6 @@ private fun phaseTitle(phase: RunPhase) = when (phase) {
     RunPhase.STOPPED -> tr("Зупинено", "Stopped", "已停止")
 }
 
-private fun localizedMessage(message: String, language: String): String {
-    if (language == "zh") return localizedMessageZh(message)
-    if (language != "en") return message
-    if (message.contains(". Випередження: ")) {
-        val (status, measurement) = message.split(". Випередження: ", limit = 2)
-        return buildString {
-            append(localizedMessage(status, "en"))
-            append(". Advance: ")
-            append(measurement.replace("середній RTT", "average RTT").replace("мс", "ms"))
-        }
-    }
-    return when {
-        message.startsWith("Випередження: ") ->
-            "Advance: ${message.removePrefix("Випередження: ").replace("мс", "ms")}"
-        message.startsWith("Дозвіл є · випередження ") ->
-            "Permission granted · advance ${message.removePrefix("Дозвіл є · випередження ").replace("мс", "ms")}"
-        message.startsWith("Залишилося ") && message.contains(" год · випередження ") -> {
-            val (hours, adv) = message.removePrefix("Залишилося ").split(" год · випередження ", limit = 2)
-            "$hours h left · advance ${adv.replace("мс", "ms")}"
-        }
-        message.startsWith("⏳ Дозвіл є, залишилося ") ->
-            "⏳ Permission granted, ${message.removePrefix("⏳ Дозвіл є, залишилося ").replace(" год", " h")} left"
-        message == "🎉 ДОЗВІЛ Є — можна розблокувати" ->
-            "🎉 PERMISSION GRANTED — ready to unlock"
-        message.startsWith("🎉 ДОЗВІЛ Є! Доступ видано до ") ->
-            "🎉 PERMISSION GRANTED! Access granted until ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ видано до ")}"
-        message.startsWith("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ") ->
-            "🎉 PERMISSION GRANTED! Unlock access granted until ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ")}"
-        message.startsWith("🎉 ДОЗВІЛ Є! ") ->
-            "🎉 PERMISSION GRANTED! ${localizedMessage(message.removePrefix("🎉 ДОЗВІЛ Є! "), "en")}"
-
-        message == "📋 Заявку не подано — можна подавати" ->
-            "📋 No application yet — you can apply"
-        message == "⛔ Акаунт створено менше 30 днів тому" ->
-            "⛔ The account was created less than 30 days ago"
-        message.startsWith("⛔ Помилка акаунта. Повторіть після ") ->
-            "⛔ Account error. Retry after ${message.removePrefix("⛔ Помилка акаунта. Повторіть після ")}"
-
-        message.startsWith("Доступ до розблокування вже отримано до ") ->
-            "Unlock access is already available until ${message.removePrefix("Доступ до розблокування вже отримано до ")}"
-        // Xiaomi не подтвердил результат: показываем фактический статус.
-        message.startsWith("Xiaomi не підтвердила заявку. Статус акаунта: ") ->
-            "Xiaomi did not confirm the application. Account status: " +
-                localizedMessage(message.removePrefix("Xiaomi не підтвердила заявку. Статус акаунта: "), "en")
-        message.startsWith("Xiaomi не підтвердила заявку. ") ->
-            "Xiaomi did not confirm the application. " +
-                localizedMessage(message.removePrefix("Xiaomi не підтвердила заявку. "), "en")
-        message.startsWith("Xiaomi не назвала результат (") ->
-            "Xiaomi did not report a result (${message.removePrefix("Xiaomi не назвала результат (").substringBefore(")")}). Checking account status…"
-        message.startsWith("Xiaomi повернула незнайомий статус (") ->
-            "Xiaomi returned an unknown status (${message.removePrefix("Xiaomi повернула незнайомий статус (").substringBefore(")")}). Check the application in Mi Community"
-        message.startsWith("Помилка акаунта. Повторіть після ") ->
-            "Account error. Retry after ${message.removePrefix("Помилка акаунта. Повторіть після ")}"
-        message.startsWith("Ліміт заявок вичерпано. Повторіть після ") ->
-            "Application limit reached. Retry after ${message.removePrefix("Ліміт заявок вичерпано. Повторіть після ")}"
-        message.startsWith("Помилка перевірки: ") ->
-            "Check failed: ${message.removePrefix("Помилка перевірки: ")}"
-        message.startsWith("Помилка проксі: ") ->
-            "Proxy error: ${message.removePrefix("Помилка проксі: ")}"
-        message.startsWith("Повторю завтра. ") ->
-            "Will retry tomorrow. ${localizedMessage(message.removePrefix("Повторю завтра. "), "en")}"
-        message.startsWith("До надсилання: ") ->
-            "Until sending: ${message.removePrefix("До надсилання: ")}"
-        message.startsWith("Мережева спроба ") ->
-            "Network attempt ${message.removePrefix("Мережева спроба ")}"
-        message.startsWith("Помилка: ") ->
-            "Error: ${message.removePrefix("Помилка: ")}"
-
-        message == "Підготовка…" -> "Preparing…"
-        message == "Готово до запуску" -> "Ready to start"
-        message == "Перевіряю стан акаунта…" -> "Checking account status…"
-        message == "Перевіряю фактичний статус акаунта…" -> "Checking actual account status…"
-        message == "Чекаю на вікно подання" -> "Waiting for submission window"
-        message == "Прогріваю з’єднання…" -> "Warming up connection…"
-        message == "Надсилаю заявку…" -> "Submitting request…"
-        message == "Зупинено" -> "Stopped"
-        message == "Зупинено користувачем" -> "Stopped by user"
-        message == "Мережева помилка" -> "Network error"
-        message == "Дані збережено локально" -> "Data saved locally"
-        message == "Спочатку вкажіть serviceToken і deviceId" -> "Enter serviceToken and deviceId first"
-        message == "Спочатку вкажіть дані акаунта" -> "Enter account details first"
-        message == "Можна подати заявку" -> "You can submit an application"
-        message == "Акаунт створено менше 30 днів тому" -> "The account was created less than 30 days ago"
-        message == "Заявку успішно подано" -> "Application submitted successfully"
-        message == "Доступ успішно отримано! (Xiaomi повернула відповідь про ліміт, але доступ активовано)" -> "Access granted! (Xiaomi returned quota error, but access is active)"
-        message == "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…" -> "Xiaomi did not confirm the application explicitly. Checking account status…"
-        message == "Порожня відповідь сервера" -> "Empty server response"
-        message == "Невідома відповідь Xiaomi" -> "Unknown Xiaomi response"
-        message == "Помилка параметрів" -> "Invalid parameters"
-        message == "Потрібен повторний вхід" -> "Sign in again required"
-        message == "Акаунт заблоковано" -> "Account is blocked"
-        message == "Проксі недоступний" -> "Proxy unavailable"
-        message == "Проксі підключено" -> "Proxy connected"
-        message == "Проксі не перевірено" -> "Proxy not verified"
-        else -> message
-    }
-}
-
-private fun localizedMessageZh(message: String): String {
-    if (message.contains(". Випередження: ")) {
-        val (status, measurement) = message.split(". Випередження: ", limit = 2)
-        return buildString {
-            append(localizedMessageZh(status))
-            append("。提前量：")
-            append(measurement.replace("середній RTT", "平均 RTT").replace("мс", "ms"))
-        }
-    }
-    return when {
-        message.startsWith("Випередження: ") ->
-            "提前量：${message.removePrefix("Випередження: ").replace("мс", "ms")}"
-        message.startsWith("Дозвіл є · випередження ") ->
-            "已获解锁资格 · 提前量 ${message.removePrefix("Дозвіл є · випередження ").replace("мс", "ms")}"
-        message.startsWith("Залишилося ") && message.contains(" год · випередження ") -> {
-            val (hours, adv) = message.removePrefix("Залишилося ").split(" год · випередження ", limit = 2)
-            "还需等待 $hours 小时 · 提前量 ${adv.replace("мс", "ms")}"
-        }
-        message.startsWith("⏳ Дозвіл є, залишилося ") ->
-            "⏳ 已获解锁资格，还需等待 ${message.removePrefix("⏳ Дозвіл є, залишилося ").replace(" год", " 小时")}"
-        message == "🎉 ДОЗВІЛ Є — можна розблокувати" ->
-            "🎉 已获解锁资格 — 可以开始解锁"
-        message.startsWith("🎉 ДОЗВІЛ Є! Доступ видано до ") ->
-            "🎉 已获解锁资格！有效期至 ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ видано до ")}"
-        message.startsWith("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ") ->
-            "🎉 已获解锁资格！解锁权限有效期至 ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ")}"
-        message.startsWith("🎉 ДОЗВІЛ Є! ") ->
-            "🎉 已获解锁资格！${localizedMessageZh(message.removePrefix("🎉 ДОЗВІЛ Є! "))}"
-
-        message == "📋 Заявку не подано — можна подавати" ->
-            "📋 尚未提交申请 — 可以申请"
-        message == "⛔ Акаунт створено менше 30 днів тому" ->
-            "⛔ 账号注册时间不足 30 天"
-        message.startsWith("⛔ Помилка акаунта. Повторіть після ") ->
-            "⛔ 账号受限，请在 ${message.removePrefix("⛔ Помилка акаунта. Повторіть після ")} 后重试"
-
-        message.startsWith("Доступ до розблокування вже отримано до ") ->
-            "已获得解锁资格，有效期至 ${message.removePrefix("Доступ до розблокування вже отримано до ")}"
-        message.startsWith("Xiaomi не підтвердила заявку. Статус акаунта: ") ->
-            "小米未确认申请。账号状态：" +
-                localizedMessageZh(message.removePrefix("Xiaomi не підтвердила заявку. Статус акаунта: "))
-        message.startsWith("Xiaomi не підтвердила заявку. ") ->
-            "小米未确认申请。" +
-                localizedMessageZh(message.removePrefix("Xiaomi не підтвердила заявку. "))
-        message.startsWith("Xiaomi не назвала результат (") ->
-            "小米未返回明确结果（${message.removePrefix("Xiaomi не назвала результат (").substringBefore(")")}），正在复查账号状态…"
-        message.startsWith("Xiaomi повернула незнайомий статус (") ->
-            "小米返回未知状态（${message.removePrefix("Xiaomi повернула незнайомий статус (").substringBefore(")")}），请在小米社区查看申请结果"
-        message.startsWith("Помилка акаунта. Повторіть після ") ->
-            "账号受限，请在 ${message.removePrefix("Помилка акаунта. Повторіть після ")} 后重试"
-        message.startsWith("Ліміт заявок вичерпано. Повторіть після ") ->
-            "今日申请名额已满，请在 ${message.removePrefix("Ліміт заявок вичерпано. Повторіть після ")} 后重试"
-        message.startsWith("Помилка перевірки: ") ->
-            "检查失败：${message.removePrefix("Помилка перевірки: ")}"
-        message.startsWith("Помилка проксі: ") ->
-            "代理错误：${message.removePrefix("Помилка проксі: ")}"
-        message.startsWith("Повторю завтра. ") ->
-            "明天将再次尝试。${localizedMessageZh(message.removePrefix("Повторю завтра. "))}"
-        message.startsWith("До надсилання: ") ->
-            "距发送还有：${message.removePrefix("До надсилання: ")}"
-        message.startsWith("Мережева спроба ") ->
-            "网络重试 ${message.removePrefix("Мережева спроба ")}"
-        message.startsWith("Помилка: ") ->
-            "错误：${message.removePrefix("Помилка: ")}"
-
-        message == "Підготовка…" -> "准备中…"
-        message == "Готово до запуску" -> "准备就绪"
-        message == "Перевіряю стан акаунта…" -> "正在检查账号状态…"
-        message == "Перевіряю фактичний статус акаунта…" -> "正在复查实际账号状态…"
-        message == "Чекаю на вікно подання" -> "正在等待申请窗口"
-        message == "Прогріваю з’єднання…" -> "正在预热连接…"
-        message == "Надсилаю заявку…" -> "正在提交申请…"
-        message == "Зупинено" -> "已停止"
-        message == "Зупинено користувачем" -> "用户已停止"
-        message == "Мережева помилка" -> "网络错误"
-        message == "Дані збережено локально" -> "数据已保存在本地"
-        message == "Спочатку вкажіть serviceToken і deviceId" -> "请先填写 serviceToken 和 deviceId"
-        message == "Спочатку вкажіть дані акаунта" -> "请先登录小米账号"
-        message == "Можна подати заявку" -> "可以提交申请"
-        message == "Акаунт створено менше 30 днів тому" -> "账号注册时间不足 30 天"
-        message == "Заявку успішно подано" -> "解锁申请提交成功"
-        message == "Доступ успішно отримано! (Xiaomi повернула відповідь про ліміт, але доступ активовано)" -> "已成功获得解锁资格！（小米返回名额提示，但权限已激活）"
-        message == "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…" -> "小米未明确确认申请，正在检查账号状态…"
-        message == "Порожня відповідь сервера" -> "服务器返回空响应"
-        message == "Невідома відповідь Xiaomi" -> "未知的小米服务器响应"
-        message == "Помилка параметрів" -> "参数错误"
-        message == "Потрібен повторний вхід" -> "需要重新登录"
-        message == "Акаунт заблоковано" -> "账号已被封禁"
-        message == "Проксі недоступний" -> "代理不可用"
-        message == "Проксі підключено" -> "代理已连接"
-        message == "Проксі не перевірено" -> "代理未测试"
-        else -> message
-    }
-}
+private const val DELAY_STEP = 10f
+private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val TARGET_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss.SSS")
