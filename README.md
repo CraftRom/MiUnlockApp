@@ -188,3 +188,14 @@ This project is available under the [MIT License](LICENSE).
 Made for Android with ChatGPT 5.6 Terra and DeepSeek-V4.1 Flash ❤️
 
 </div>
+
+## Builds And Releases
+
+- **Build** runs the tests and attaches a debug APK to every pull request and push to `main`.
+- **Release** starts on a `vMAJOR.MINOR.PATCH` tag, signs the APK, builds the changelog with [git-cliff](https://git-cliff.org) and publishes the release in this repository. Tags with a suffix (`v1.6.0-rc.1`) become prereleases.
+
+```sh
+git tag v1.6.0 && git push origin v1.6.0
+```
+
+Repository secrets required by **Release**: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.
