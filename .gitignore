@@ -24,3 +24,6 @@ PROJECT_REPORT.md
 UNLOCK.md
 AGENTS.md
 STATE.md
+
+.kotlin/
+/dist/
