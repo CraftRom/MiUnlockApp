@@ -35,7 +35,9 @@ data class UserSettings(
     val repeatDaily: Boolean = false,
     val proxyType: ProxyType = ProxyType.NONE,
     val httpProxy: ProxySettings = ProxySettings(type = ProxyType.HTTP),
-    val autoResume: Boolean = false,
+    val autoResume: Boolean = true,
+    /** Коли система востаннє обірвала очікування; лише для показу. */
+    val interruptedAt: Long? = null,
     val vibration: Boolean = true,
     val statusNotifications: Boolean = true,
     val language: String = "uk",

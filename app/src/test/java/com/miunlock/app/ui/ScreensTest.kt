@@ -92,7 +92,7 @@ class ScreensTest {
     private fun shot(name: String) = rule.onRoot().captureRoboImage("build/screens/$name.png")
 
     private fun apply(state: AppState, dispatch: (AppIntent) -> Unit = {}): @Composable () -> Unit =
-        { ApplyScreen(state, dispatch, {}, {}, {}) }
+        { ApplyScreen(state, dispatch, {}, {}, {}, backgroundReady = true) }
 
     private fun unlock(state: UnlockUiState, onUnlock: () -> Unit = {}): @Composable () -> Unit =
         { UnlockScreenContent(state, {}, {}, {}, onUnlock, {}, {}, {}, {}) }
@@ -168,6 +168,34 @@ class ScreensTest {
         )
         show { ApplySettingsScreen(AppState(settings = settings, proxyStatus = "Проксі підключено"), {}, {}) }
         shot("apply_settings")
+    }
+
+    @Test
+    fun `попередження веде до налаштувань фону`() {
+        var opened = false
+        show { ApplyScreen(AppState(settings = signedIn), {}, {}, {}, { opened = true }, backgroundReady = false) }
+        shot("apply_background_warning")
+        rule.onNodeWithText("Налаштувати").performClick()
+        assertTrue(opened)
+    }
+
+    @Test
+    fun `кожна прошивка має свої кроки`() {
+        var brand by mutableStateOf("Xiaomi")
+        show {
+            AppScaffold("Прошивка") { item { VendorCard(VendorGuide.current(brand, brand)) } }
+        }
+        val expected = mapOf(
+            "Xiaomi" to "HyperOS / MIUI", "samsung" to "One UI", "HUAWEI" to "EMUI / HarmonyOS", "HONOR" to "MagicOS",
+            "realme" to "ColorOS / realme UI / OxygenOS", "vivo" to "Funtouch OS / OriginOS", "TECNO" to "HiOS / XOS",
+            "Google" to "Android",
+        )
+        for ((name, system) in expected) {
+            brand = name
+            rule.waitForIdle()
+            rule.onNodeWithText(system).assertIsDisplayed()
+            shot("vendor_$name")
+        }
     }
 
     @Test

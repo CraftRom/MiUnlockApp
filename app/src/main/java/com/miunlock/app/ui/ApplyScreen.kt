@@ -22,6 +22,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -68,6 +69,7 @@ fun ApplyScreen(
     onBack: () -> Unit,
     onConsole: () -> Unit,
     onSettings: () -> Unit,
+    backgroundReady: Boolean = rememberBackgroundAccess().isReady,
 ) {
     val context = LocalContext.current
     val language = LocalLanguage.current
@@ -145,6 +147,7 @@ fun ApplyScreen(
         },
     ) {
         item { ApplyStatus(state) }
+        if (signedIn && !backgroundReady) item { BackgroundWarning(onSettings) }
         item { QuotaCard() }
         if (signedIn) item { AccountCard(state.hasDeviceToken, enabled = !running, onLogin = signIn) }
         item { TimingCard(state, dispatch, enabled = !running) }
@@ -165,6 +168,26 @@ fun ApplyScreen(
                 dismissed = true
             },
         ) { RetryLaterText() }
+    }
+}
+
+@Composable
+private fun BackgroundWarning(onSettings: () -> Unit) {
+    StatusBanner(
+        Tone.WARNING,
+        tr("Телефон може зупинити очікування", "The phone may stop the wait", "手机可能会中止等待"),
+    ) {
+        Text(
+            tr(
+                "Дозвольте роботу у фоні, щоб заявка пішла вчасно.",
+                "Allow background work so the application is sent on time.",
+                "请允许后台运行，以便准时提交申请。",
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        TextButton(onClick = onSettings, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) {
+            Text(tr("Налаштувати", "Set up", "去设置"))
+        }
     }
 }
 

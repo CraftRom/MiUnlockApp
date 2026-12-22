@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.miunlock.app.domain.Credentials
@@ -46,6 +47,8 @@ class SettingsStore(private val context: Context) {
         val language = stringPreferencesKey("language")
         val hideRetryLaterHint = booleanPreferencesKey("hide_retry_later_hint")
         val wasRunning = booleanPreferencesKey("was_running")
+        val armedFor = longPreferencesKey("armed_for")
+        val interruptedAt = longPreferencesKey("interrupted_at")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map(::read)
@@ -79,7 +82,8 @@ class SettingsStore(private val context: Context) {
                 username = p[Keys.httpProxyUsername] ?: if (proxyType == ProxyType.HTTP) legacyProxy.username else "",
                 password = p[Keys.httpProxyPassword] ?: if (proxyType == ProxyType.HTTP) legacyProxy.password else "",
             ),
-            autoResume = p[Keys.autoResume] ?: false,
+            autoResume = p[Keys.autoResume] ?: true,
+            interruptedAt = p[Keys.interruptedAt],
             vibration = p[Keys.vibration] ?: true,
             statusNotifications = p[Keys.statusNotifications] ?: true,
             language = supportedLanguage(p[Keys.language]),
@@ -118,11 +122,28 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun markRunning(value: Boolean) {
-        context.dataStore.edit { it[Keys.wasRunning] = value }
+        context.dataStore.edit {
+            it[Keys.wasRunning] = value
+            if (!value) it.remove(Keys.armedFor)
+        }
     }
 
     suspend fun shouldResume(): Boolean {
         val p = context.dataStore.data.first()
-        return (p[Keys.autoResume] ?: false) && (p[Keys.wasRunning] ?: false)
+        return (p[Keys.autoResume] ?: true) && (p[Keys.wasRunning] ?: false)
+    }
+
+    /** Подачу заплановано, і людина її не зупиняла. */
+    suspend fun isArmed(): Boolean = context.dataStore.data.first()[Keys.wasRunning] ?: false
+
+    /** Північ, на яку заплановано подачу; переживає смерть процесу. */
+    suspend fun armedFor(): Long? = context.dataStore.data.first()[Keys.armedFor]
+
+    suspend fun setArmedFor(epochMs: Long) {
+        context.dataStore.edit { it[Keys.armedFor] = epochMs }
+    }
+
+    suspend fun setInterruptedAt(epochMs: Long) {
+        context.dataStore.edit { it[Keys.interruptedAt] = epochMs }
     }
 }

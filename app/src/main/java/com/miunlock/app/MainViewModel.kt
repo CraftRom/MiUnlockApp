@@ -37,6 +37,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // а без сессии в нём нечего разбирать.
             refreshAuthDump()
         }
+        viewModelScope.launch { resumeInterrupted() }
+    }
+
+    /** Прошивка вбила процес під час очікування: продовжуємо, щойно застосунок відкрили. */
+    private suspend fun resumeInterrupted() {
+        if (UnlockService.snapshot.value.phase.isRunning || !app.container.settingsStore.isArmed()) return
+        runCatching { UnlockService.wake(app) }
+            .onFailure { DebugLog.error(LogTag.APP, "очікування не відновлено: ${it.message}") }
     }
 
     /** Обновляет блок сессии в журнале: по нему запрос повторяется вне телефона. */
