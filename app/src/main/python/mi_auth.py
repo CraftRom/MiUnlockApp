@@ -30,7 +30,26 @@ BROWSER_UA = (
 TIMEOUT = (10, 20)
 
 
+# Cookies сесії ставляться без домену, тож requests надіслав би їх на будь-який
+# хост, куди веде перенаправлення. Доступ до акаунта має бачити лише Xiaomi.
+XIAOMI_DOMAINS = ("xiaomi.com", "mi.com", "miui.com", "xiaomi.net", "xiaomi.cn")
+
+
+def _is_xiaomi(host):
+    host = (host or "").lower().rstrip(".")
+    return any(host == domain or host.endswith("." + domain) for domain in XIAOMI_DOMAINS)
+
+
 class _Session(requests.Session):
+    def send(self, request, **kwargs):
+        # Сюди потрапляє і кожен крок ланцюжка перенаправлень.
+        url = urlparse(request.url)
+        if url.scheme == "http" and _is_xiaomi(url.hostname) and url.port is None:
+            request.url = "https" + request.url[len("http"):]
+        elif url.scheme != "https" or not _is_xiaomi(url.hostname):
+            request.headers.pop("Cookie", None)
+        return super().send(request, **kwargs)
+
     def request(self, *args, **kwargs):
         if kwargs.get("timeout") is None:
             kwargs["timeout"] = TIMEOUT
@@ -300,6 +319,12 @@ def _service_login(cookies, sid):
     return answer, client, key_source, attempts
 
 
+def _token_expiry(jar):
+    """Коли скінчиться токен сервісу, якщо сервер назвав строк у cookie; 0 — не назвав."""
+    return max((int(c.expires) for c in jar
+                if c.name.lower().endswith("servicetoken") and c.expires), default=0)
+
+
 def _sts_summary(results):
     """Короткая строка о попытках STS для сообщения об ошибке."""
     parts = []
@@ -384,6 +409,7 @@ def _sts_obtain(location, nonce, ssecurity, cookies):
                     },
                 })
                 if any(key.lower().endswith("servicetoken") for key in fresh):
+                    results[-1]["tokenExpires"] = _token_expiry(probe.cookies)
                     return probe.cookies.get_dict(), results
     return found, results
 
@@ -457,7 +483,7 @@ def exchange(sid):
         )})
     # Хост, на который ведёт STS, — это и есть домен сервиса. Токен привязан
     # к нему, поэтому клиент пробует его первым, а зону оставляет запасным.
-    sts_domain = f"{parsed_location.scheme}://{parsed_location.netloc}" if parsed_location.netloc else ""
+    sts_domain = f"{parsed_location.scheme}://{parsed_location.netloc}" if _is_xiaomi(parsed_location.hostname) else ""
     return _reply({
         "ok": True,
         "token": token,
@@ -466,6 +492,7 @@ def exchange(sid):
         "ssecurity": ssecurity,
         "cookies": service_cookies,
         "stsDomain": sts_domain,
+        "tokenExpires": sts_results[-1].get("tokenExpires", 0) if sts_results else 0,
         "debug": exchange_debug,
     })
 
@@ -521,7 +548,8 @@ def refresh(sid, cookies_json):
         "cookies": service_cookies,
         "ssecurity": ssecurity,
         "token": token,
-        "stsDomain": f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else "",
+        "stsDomain": f"{parsed.scheme}://{parsed.netloc}" if _is_xiaomi(parsed.hostname) else "",
+        "tokenExpires": sts_results[-1].get("tokenExpires", 0),
         "sts": sts_results,
     })
 
@@ -534,27 +562,34 @@ def apply_session(cookies_json):
     return _reply({"ok": True, "cookies": len(cookies)})
 
 
-def account_zone():
+def account_zone(cookies_json=""):
     """Зона данных аккаунта — по официальному ответу Xiaomi, а не по догадке.
 
     `region` — страна аккаунта, `zone` — дата-центр (Singapore/China/Russia/
     India/Europe). Домен unlock.update.* зависит от дата-центра: у российского
     аккаунта он свой, и запрос в чужой дата-центр сервер отклоняет.
+
+    `cookies_json` — збережена сесія: тоді спільна сесія входу не змінюється.
     """
-    if not session.cookies.get_dict():
+    client = session
+    if cookies_json:
+        client = _new_client()
+        for key, value in json.loads(cookies_json).items():
+            client.cookies.set(key, value)
+    if not client.cookies.get_dict():
         return _reply({"ok": False, "error": _message(
             "Немає сесії Xiaomi",
             "No Xiaomi session",
             "没有小米会话",
         )})
     try:
-        region = (_json(session.get(REGION_URL)).get("data") or {}).get("region") or ""
+        region = (_json(client.get(REGION_URL)).get("data") or {}).get("region") or ""
     except Exception as error:
         return _reply({"ok": False, "error": "region: {}".format(error)[:120]})
 
     zone = ""
     try:
-        config = _json(session.get(REGION_CONFIG, params={"key": "regionConfig"})).get("regionConfig") or {}
+        config = _json(client.get(REGION_CONFIG, params={"key": "regionConfig"})).get("regionConfig") or {}
         for name, info in config.items():
             if region and region in (info.get("region.codes") or []):
                 zone = name
@@ -563,7 +598,7 @@ def account_zone():
         zone = ""
     # get_dict(), а не cookies.get(): после QR-входа cookie userId приходит
     # с нескольких доменов, и cookies.get() на дублях бросает CookieConflictError.
-    return _reply({"ok": True, "region": region, "zone": zone, "userId": session.cookies.get_dict().get("userId") or ""})
+    return _reply({"ok": True, "region": region, "zone": zone, "userId": client.cookies.get_dict().get("userId") or ""})
 
 
 def qr_request(auth_data_json):
@@ -628,12 +663,10 @@ def qr_apply_cookies(set_cookies_json):
     return _reply({"ok": True})
 
 
-def qr_png(url):
+def qr_matrix(url):
+    """Клітинки QR-коду рядками з 0 і 1; малює їх уже застосунок."""
     import qrcode
-    import io
-    qr = qrcode.QRCode(version=1, box_size=14, border=2)
+    qr = qrcode.QRCode(border=2)
     qr.add_data(url)
-    img = qr.make_image()
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return _reply({"ok": True, "pngBase64": base64.b64encode(buf.getvalue()).decode()})
+    qr.make(fit=True)
+    return _reply({"ok": True, "rows": ["".join("1" if cell else "0" for cell in row) for row in qr.get_matrix()]})

@@ -72,18 +72,26 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         samples: Int = WARM_SAMPLES,
         timeoutMs: Long = 2_500,
         lane: Int = MAIN_LANE,
-    ): Int? = withContext(Dispatchers.IO) {
+    ): Int? = roundTrips(proxy, samples, timeoutMs, lane).minOrNull()
+
+    /** Усі заміри: за їхнім розкидом видно, чи стабільна мережа. Порожньо — сервер не відповів. */
+    suspend fun roundTrips(
+        proxy: ProxySettings,
+        samples: Int = WARM_SAMPLES,
+        timeoutMs: Long = 2_500,
+        lane: Int = MAIN_LANE,
+    ): List<Int> = withContext(Dispatchers.IO) {
         DebugLog.add("Прогрів з’єднання Xiaomi через ${routeName(proxy)}")
         val rtts = mutableListOf<Int>()
         // Первый запрос открывает соединение, его время в расчёт не идёт.
         repeat(samples + 1) { index ->
             val rtt = runCatching { ping(proxy, timeoutMs, lane) }
                 .onFailure { DebugLog.warn(LogTag.API, "прогрів: ${it.message}") }
-                .getOrNull() ?: return@withContext rtts.minOrNull()
+                .getOrNull() ?: return@withContext rtts
             if (index > 0) rtts += rtt
         }
         DebugLog.add("Прогрів: RTT ${rtts.joinToString(", ")} мс")
-        rtts.minOrNull()
+        rtts
     }
 
     /**
@@ -139,6 +147,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
     suspend fun measureState(
         credentials: Credentials,
         proxy: ProxySettings,
+        landingMs: Int = SubmitTiming.LANDING_MS,
     ): ConnectionCheck = withContext(Dispatchers.IO) {
         require(proxy.isValid) { "Вкажіть правильні адресу й порт проксі" }
         // Первый запрос открывает соединение; RTT меряем уже по открытому —
@@ -147,7 +156,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         val samples = List(CHECK_SAMPLES) { ping(proxy, timeoutMs = 15_000) }
         ConnectionCheck(
             state = state,
-            recommendedDelayMs = SubmitTiming.advanceFor(samples.min()),
+            recommendedDelayMs = SubmitTiming.advanceFor(samples.min(), landingMs),
             averageRttMs = samples.average().toInt(),
             samplesMs = samples,
         )

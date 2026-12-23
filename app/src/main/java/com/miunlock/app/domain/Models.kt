@@ -40,6 +40,10 @@ data class UserSettings(
     val interruptedAt: Long? = null,
     /** Остання відповідь Xiaomi на заявку; переживає перехід до очікування й перезапуск. */
     val lastAnswer: LastAnswer? = null,
+    /** Країна акаунта за відповіддю Xiaomi; лише для показу. */
+    val accountRegion: String = "",
+    /** Вік і строк сесії; змінюється разом із токеном, а не з налаштуваннями. */
+    val session: SessionInfo = SessionInfo(),
     val vibration: Boolean = true,
     val statusNotifications: Boolean = true,
     val language: String = "uk",
@@ -152,4 +156,7 @@ data class AppState(
     val snackbar: String? = null,
     /** Сохранён ли токен телефона: без него часы ожидания не прочитать. */
     val hasDeviceToken: Boolean = false,
+    /** Остання відповідь Xiaomi про акаунт; null — ще не питали. */
+    val account: AccountCheck? = null,
+    val timing: LinkTiming? = null,
 )

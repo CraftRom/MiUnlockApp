@@ -10,12 +10,15 @@ import com.miunlock.app.domain.Credentials
 import com.miunlock.app.data.AuthDump
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.XiaomiApi
+import com.miunlock.app.data.linkTiming
 import com.miunlock.app.unlock.AccountStatus
+import com.miunlock.app.unlock.AccountStatusChecker
 import com.miunlock.app.unlock.StatusCheck
 import com.miunlock.app.unlock.UnlockApi
 import com.miunlock.app.unlock.UnlockOutcome
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.service.UnlockService
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -83,6 +86,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         appState.copy(proxyStatus = currentProxyStatus)
     }.combine(hasDeviceToken) { appState, token ->
         appState.copy(hasDeviceToken = token)
+    }.combine(app.container.account) { appState, account ->
+        appState.copy(account = account)
+    }.combine(app.container.timing) { appState, timing ->
+        appState.copy(timing = timing)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppState())
 
     fun dispatch(intent: AppIntent) {
@@ -157,12 +164,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         try {
             DebugLog.setAuthDump(AuthDump.forApply(credentials, savedSettings.proxy))
-            var check = app.container.api.measureState(credentials, savedSettings.proxy)
+            val landing = app.container.settingsStore.landingMs()
+            val clock = async { app.container.timeSync.sync() }
+            var check = app.container.api.measureState(credentials, savedSettings.proxy, landing)
             // Сесію часто можна продовжити без пароля — тоді новий вхід не потрібен.
             if (check.state.message == XiaomiApi.NEEDS_LOGIN && app.container.communitySession.renew()) {
-                check = app.container.api.measureState(app.container.settingsStore.current().credentials, savedSettings.proxy)
+                check = app.container.api.measureState(app.container.settingsStore.current().credentials, savedSettings.proxy, landing)
             }
-            app.container.settingsStore.update { copy(delayMs = check.recommendedDelayMs, autoDelay = true) }
+            app.container.account.value = AccountStatusChecker.fromState(check.state).toCheck()
+            app.container.timing.value = linkTiming(check.samplesMs, check.recommendedDelayMs, clock.await())
+            app.container.communitySession.learnRegion()
+            // Під час очікування ручне випередження лишаємо за людиною.
+            if (!state.value.snapshot.phase.isRunning) {
+                app.container.settingsStore.update { copy(delayMs = check.recommendedDelayMs, autoDelay = true) }
+            }
             if (savedSettings.proxy.isEnabled) proxyStatus.value = "Проксі підключено"
             DebugLog.add("RTT: ${check.samplesMs.joinToString(", ")} мс")
             DebugLog.add("Випередження: ${check.recommendedDelayMs} мс (RTT / 2 мінус запас на прихід після півночі)")

@@ -1,7 +1,7 @@
 package com.miunlock.app.auth
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -291,7 +291,9 @@ class MiLoginActivity : ComponentActivity() {
             )
         }
         // За ними сесію можна продовжити під час багатоденного очікування.
-        store.saveLoginCookies(token, login.cookies)
+        store.saveLoginCookies(token, login.cookies, account?.region.orEmpty(), login.expiresAtMs)
+        // Попередня перевірка могла стосуватися іншого акаунта.
+        (application as MiUnlockApp).container.account.value = null
         DebugLog.add("Mi Community session saved")
         password = ""
         Toast.makeText(this, t("Сесію Mi Community отримано", "Mi Community session obtained", "已获取小米社区会话"), Toast.LENGTH_LONG).show()
@@ -365,8 +367,7 @@ class MiLoginActivity : ComponentActivity() {
                         working = true
                         qrStatus = t("Запитую QR-код Xiaomi...", "Requesting Xiaomi QR code...", "正在请求小米二维码...")
                         val qrData = auth.qrLogin(authData.value)
-                        val png = auth.qrPng(qrData.loginUrl)
-                        qrBitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+                        qrBitmap = qrBitmap(auth.qrMatrix(qrData.loginUrl))
                         val timeoutSeconds = qrData.timeoutMs / 1_000
                         qrStatus = t(
                             "Відскануйте QR-код через Xiaomi Account. Чекаю на підтвердження...",
@@ -473,4 +474,11 @@ class MiLoginActivity : ComponentActivity() {
         private const val SID_UNLOCK = "unlockApi"
 
     }
+}
+
+/** Малює QR-код за клітинками: по [scale] точок на кожну. */
+internal fun qrBitmap(rows: List<String>, scale: Int = 14): Bitmap {
+    val size = rows.size * scale
+    val pixels = IntArray(size * size) { if (rows[it / size / scale][it % size / scale] == '1') Color.BLACK else Color.WHITE }
+    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
 }

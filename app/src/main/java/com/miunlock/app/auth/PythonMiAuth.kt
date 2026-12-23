@@ -1,7 +1,6 @@
 package com.miunlock.app.auth
 
 import android.content.Context
-import android.util.Base64
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.miunlock.app.data.DebugLog
@@ -11,6 +10,7 @@ import com.miunlock.app.domain.ProxySettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials as OkHttpCredentials
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -33,7 +33,15 @@ data class ServiceLogin(
     val cookies: Map<String, String>,
     /** Домен сервиса, который Xiaomi назвал в STS. Токен привязан к нему. */
     val stsDomain: String = "",
+    /** Строк токена, якщо Xiaomi його назвала. */
+    val expiresAtMs: Long? = null,
 )
+
+/** Cookies входу відкривають акаунт, тож надсилаємо їх лише Xiaomi й лише зашифровано. */
+internal fun isXiaomiUrl(url: String): Boolean {
+    val parsed = url.toHttpUrlOrNull() ?: return false
+    return parsed.isHttps && listOf("xiaomi.com", "mi.com", "miui.com").any { parsed.host == it || parsed.host.endsWith(".$it") }
+}
 
 data class QrLoginData(
     val loginUrl: String,
@@ -136,8 +144,9 @@ class PythonMiAuth(context: Context) {
         Unit
     }
 
-    suspend fun accountZone(): AccountZone = withContext(Dispatchers.IO) {
-        val result = call("account_zone")
+    /** @param cookies збережена сесія; без них — сесія щойно виконаного входу. */
+    suspend fun accountZone(cookies: Map<String, String> = emptyMap()): AccountZone = withContext(Dispatchers.IO) {
+        val result = call("account_zone", if (cookies.isEmpty()) "" else JSONObject(cookies as Map<*, *>).toString())
         if (!result.optBoolean("ok")) {
             DebugLog.warn(LogTag.AUTH, "регіон акаунта не отримано: ${result.optString("error")}")
             return@withContext AccountZone("", "")
@@ -151,6 +160,7 @@ class PythonMiAuth(context: Context) {
         val ssecurity: String,
         val token: String,
         val stsDomain: String = "",
+        val expiresAtMs: Long? = null,
     )
 
     suspend fun refresh(sid: String, cookies: Map<String, String>): RefreshedSession? = withContext(Dispatchers.IO) {
@@ -184,7 +194,7 @@ class PythonMiAuth(context: Context) {
                 "токен ${if (result.optString("token").isEmpty()) "немає" else "є"}, " +
                 "видав [$stsNames], домен ${result.optString("stsDomain").ifBlank { "?" }}",
         )
-        RefreshedSession(fresh, result.optString("ssecurity"), result.optString("token"), result.optString("stsDomain"))
+        RefreshedSession(fresh, result.optString("ssecurity"), result.optString("token"), result.optString("stsDomain"), result.expiry())
     }
 
     /** Полный набор данных сервисной сессии — нужен режиму разблокировки. */
@@ -291,8 +301,11 @@ class PythonMiAuth(context: Context) {
             ssecurity = result.optString("ssecurity"),
             cookies = cookies,
             stsDomain = result.optString("stsDomain"),
+            expiresAtMs = result.expiry(),
         )
     }
+
+    private fun JSONObject.expiry(): Long? = optLong("tokenExpires", 0).takeIf { it > 0 }?.times(1_000)
 
     suspend fun qrLogin(authDataJson: String): QrLoginData {
         val result = call("qr_request", authDataJson)
@@ -326,6 +339,7 @@ class PythonMiAuth(context: Context) {
         cookieHeader: String,
         proxy: ProxySettings,
     ): QrPollResult = withContext(Dispatchers.IO) {
+        require(isXiaomiUrl(lp)) { "QR: адреса не належить Xiaomi" }
         val request = Request.Builder()
             .url(lp)
             .header("User-Agent", "offici5l/migate")
@@ -349,10 +363,12 @@ class PythonMiAuth(context: Context) {
         }
     }
 
-    suspend fun qrPng(url: String): ByteArray {
-        val result = call("qr_png", url)
+    /** Рядки QR-коду: `1` — темна клітинка. */
+    suspend fun qrMatrix(url: String): List<String> {
+        val result = call("qr_matrix", url)
         requireOk(result)
-        return Base64.decode(result.getString("pngBase64"), Base64.DEFAULT)
+        val rows = result.getJSONArray("rows")
+        return List(rows.length()) { rows.getString(it) }
     }
 
     private suspend fun callLogin(name: String, vararg args: String): PythonLoginResult {
