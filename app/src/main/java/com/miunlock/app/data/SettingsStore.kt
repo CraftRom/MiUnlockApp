@@ -1,19 +1,24 @@
 package com.miunlock.app.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.miunlock.app.domain.Credentials
+import com.miunlock.app.domain.LastAnswer
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
+import com.miunlock.app.domain.SubmitTiming
 import com.miunlock.app.domain.UserSettings
-import com.miunlock.app.domain.defaultLanguage
+import com.miunlock.app.domain.supportedLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.dataStore by preferencesDataStore("mi_unlock_settings")
 
@@ -24,7 +29,12 @@ class SettingsStore(private val context: Context) {
         val versionName = stringPreferencesKey("version_name")
         val versionCode = intPreferencesKey("version_code")
         val userId = stringPreferencesKey("account_user_id")
-        val delayMs = intPreferencesKey("delay_ms")
+        // Новый ключ: прежние значения `delay_ms` измерены вместе с открытием
+        // соединения и для прогретого завышены в несколько раз.
+        val delayMs = intPreferencesKey("advance_ms")
+        val autoDelay = booleanPreferencesKey("auto_advance")
+        // Новий ключ: старий зберігав «вимкнено», хоча людина його не обирала.
+        val repeatDaily = booleanPreferencesKey("repeat_until_granted")
         val proxyType = stringPreferencesKey("proxy_type")
         val proxyHost = stringPreferencesKey("proxy_host")
         val proxyPort = intPreferencesKey("proxy_port")
@@ -40,9 +50,20 @@ class SettingsStore(private val context: Context) {
         val language = stringPreferencesKey("language")
         val hideRetryLaterHint = booleanPreferencesKey("hide_retry_later_hint")
         val wasRunning = booleanPreferencesKey("was_running")
+        val armedFor = longPreferencesKey("armed_for")
+        val interruptedAt = longPreferencesKey("interrupted_at")
+        val loginCookies = stringPreferencesKey("login_cookies")
+        /** Токен, разом із яким отримано [loginCookies]: чужі cookies не підставляємо. */
+        val loginToken = stringPreferencesKey("login_token")
+        val landingMs = intPreferencesKey("landing_ms")
+        val answerAt = longPreferencesKey("last_answer_at")
+        val answerText = stringPreferencesKey("last_answer_text")
+        val answerUnexplained = booleanPreferencesKey("last_answer_unexplained")
     }
 
-    val settings: Flow<UserSettings> = context.dataStore.data.map { p ->
+    val settings: Flow<UserSettings> = context.dataStore.data.map(::read)
+
+    private fun read(p: Preferences): UserSettings {
         val proxyType = runCatching { ProxyType.valueOf(p[Keys.proxyType] ?: ProxyType.NONE.name) }
             .getOrDefault(ProxyType.NONE)
         val legacyProxy = ProxySettings(
@@ -52,7 +73,7 @@ class SettingsStore(private val context: Context) {
             username = p[Keys.proxyUsername].orEmpty(),
             password = p[Keys.proxyPassword].orEmpty(),
         )
-        UserSettings(
+        return UserSettings(
             credentials = Credentials(
                 serviceToken = p[Keys.token].orEmpty(),
                 deviceId = p[Keys.deviceId].orEmpty(),
@@ -60,7 +81,9 @@ class SettingsStore(private val context: Context) {
                 versionCode = p[Keys.versionCode] ?: 500411,
                 userId = p[Keys.userId].orEmpty(),
             ),
-            delayMs = (p[Keys.delayMs] ?: 500).coerceIn(0, 10_000),
+            delayMs = (p[Keys.delayMs] ?: SubmitTiming.DEFAULT_ADVANCE_MS).coerceIn(0, SubmitTiming.MAX_ADVANCE_MS),
+            autoDelay = p[Keys.autoDelay] ?: true,
+            repeatDaily = p[Keys.repeatDaily] ?: true,
             proxyType = proxyType,
             httpProxy = ProxySettings(
                 type = ProxyType.HTTP,
@@ -69,24 +92,35 @@ class SettingsStore(private val context: Context) {
                 username = p[Keys.httpProxyUsername] ?: if (proxyType == ProxyType.HTTP) legacyProxy.username else "",
                 password = p[Keys.httpProxyPassword] ?: if (proxyType == ProxyType.HTTP) legacyProxy.password else "",
             ),
-            autoResume = p[Keys.autoResume] ?: false,
+            autoResume = p[Keys.autoResume] ?: true,
+            interruptedAt = p[Keys.interruptedAt],
+            lastAnswer = p[Keys.answerAt]?.let {
+                LastAnswer(it, p[Keys.answerText].orEmpty(), p[Keys.answerUnexplained] ?: false)
+            },
             vibration = p[Keys.vibration] ?: true,
             statusNotifications = p[Keys.statusNotifications] ?: true,
-            language = p[Keys.language] ?: defaultLanguage(),
+            language = supportedLanguage(p[Keys.language]),
             hideRetryLaterHint = p[Keys.hideRetryLaterHint] ?: false,
         )
     }
 
     suspend fun current() = settings.first()
 
-    suspend fun save(settings: UserSettings) {
+    /**
+     * Меняет настройки одной транзакцией. Раздельные чтение и запись теряли
+     * правки, если между ними успевала пройти другая (быстрый ввод, вход).
+     */
+    suspend fun update(transform: UserSettings.() -> UserSettings) {
         context.dataStore.edit { p ->
+            val settings = read(p).transform()
             p[Keys.token] = settings.credentials.serviceToken.trim()
             p[Keys.deviceId] = settings.credentials.deviceId.trim()
             p[Keys.versionName] = settings.credentials.versionName
             p[Keys.versionCode] = settings.credentials.versionCode
             p[Keys.userId] = settings.credentials.userId
-            p[Keys.delayMs] = settings.delayMs.coerceIn(0, 10_000)
+            p[Keys.delayMs] = settings.delayMs.coerceIn(0, SubmitTiming.MAX_ADVANCE_MS)
+            p[Keys.autoDelay] = settings.autoDelay
+            p[Keys.repeatDaily] = settings.repeatDaily
             p[Keys.proxyType] = settings.proxyType.name
             p[Keys.httpProxyHost] = settings.httpProxy.host.trim()
             p[Keys.httpProxyPort] = settings.httpProxy.port.coerceIn(0, 65535)
@@ -101,11 +135,85 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun markRunning(value: Boolean) {
-        context.dataStore.edit { it[Keys.wasRunning] = value }
+        context.dataStore.edit {
+            it[Keys.wasRunning] = value
+            if (!value) it.remove(Keys.armedFor)
+        }
     }
 
     suspend fun shouldResume(): Boolean {
         val p = context.dataStore.data.first()
-        return (p[Keys.autoResume] ?: false) && (p[Keys.wasRunning] ?: false)
+        return (p[Keys.autoResume] ?: true) && (p[Keys.wasRunning] ?: false)
+    }
+
+    /** Подачу заплановано, і людина її не зупиняла. */
+    suspend fun isArmed(): Boolean = context.dataStore.data.first()[Keys.wasRunning] ?: false
+
+    /** Північ, на яку заплановано подачу; переживає смерть процесу. */
+    suspend fun armedFor(): Long? = context.dataStore.data.first()[Keys.armedFor]
+
+    suspend fun setArmedFor(epochMs: Long) {
+        context.dataStore.edit { it[Keys.armedFor] = epochMs }
+    }
+
+    /** Дані входу, за якими сесію [token] можна продовжити без пароля. */
+    suspend fun loginCookies(token: String): Map<String, String> {
+        val p = context.dataStore.data.first()
+        if (token.isBlank() || p[Keys.loginToken] != token) return emptyMap()
+        return runCatching {
+            val json = JSONObject(p[Keys.loginCookies].orEmpty())
+            json.keys().asSequence().associateWith { json.getString(it) }
+        }.getOrDefault(emptyMap())
+    }
+
+    suspend fun saveLoginCookies(token: String, cookies: Map<String, String>) {
+        context.dataStore.edit {
+            it[Keys.loginToken] = token.trim()
+            it[Keys.loginCookies] = JSONObject(cookies as Map<*, *>).toString()
+        }
+    }
+
+    /** @return false, якщо поточний токен уже не [old]. */
+    suspend fun replaceToken(old: String, new: String): Boolean {
+        var replaced = false
+        context.dataStore.edit {
+            replaced = it[Keys.token] == old
+            if (replaced) {
+                it[Keys.token] = new.trim()
+                it[Keys.loginToken] = new.trim()
+            }
+        }
+        return replaced
+    }
+
+    /** На скільки після півночі має прийти заявка; підлаштовується за відповідями. */
+    suspend fun landingMs(): Int = context.dataStore.data.first()[Keys.landingMs] ?: SubmitTiming.LANDING_MS
+
+    suspend fun setLandingMs(value: Int) {
+        context.dataStore.edit { it[Keys.landingMs] = value }
+    }
+
+    suspend fun setLastAnswer(answer: LastAnswer?) {
+        context.dataStore.edit {
+            if (answer == null) {
+                it.remove(Keys.answerAt)
+                it.remove(Keys.answerText)
+                it.remove(Keys.answerUnexplained)
+            } else {
+                it[Keys.answerAt] = answer.atMs
+                it[Keys.answerText] = answer.message
+                it[Keys.answerUnexplained] = answer.unexplained
+            }
+        }
+    }
+
+    suspend fun markAnswerExplained() {
+        context.dataStore.edit { it[Keys.answerUnexplained] = false }
+    }
+
+    suspend fun setInterruptedAt(epochMs: Long?) {
+        context.dataStore.edit {
+            if (epochMs == null) it.remove(Keys.interruptedAt) else it[Keys.interruptedAt] = epochMs
+        }
     }
 }

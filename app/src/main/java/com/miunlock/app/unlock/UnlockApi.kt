@@ -3,9 +3,9 @@ package com.miunlock.app.unlock
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.domain.ProxySettings
-import com.miunlock.app.domain.ProxyType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Credentials as OkHttpCredentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -52,7 +52,7 @@ class UnlockApi(private val proxy: ProxySettings = ProxySettings()) {
         )
 
         private val EUROPE = setOf(
-            "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "EL",
+            "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "EL", "GR",
             "HU", "IS", "IE", "IT", "LV", "LI", "LT", "LU", "MT", "NL", "NO", "PL",
             "PT", "RO", "SK", "SI", "ES", "SE", "UK", "GB",
         )
@@ -80,6 +80,14 @@ class UnlockApi(private val proxy: ProxySettings = ProxySettings()) {
             .readTimeout(30, TimeUnit.SECONDS)
         if (proxy.isEnabled && proxy.host.isNotBlank() && proxy.port in 1..65535) {
             b.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxy.host, proxy.port)))
+            if (proxy.username.isNotBlank()) {
+                b.proxyAuthenticator { _, response ->
+                    if (response.request.header("Proxy-Authorization") != null) null
+                    else response.request.newBuilder()
+                        .header("Proxy-Authorization", OkHttpCredentials.basic(proxy.username, proxy.password))
+                        .build()
+                }
+            }
         }
         return b.build()
     }
@@ -177,13 +185,13 @@ class UnlockApi(private val proxy: ProxySettings = ProxySettings()) {
                 // неверная зона, истёкшая сессия, блокировка по IP.
                 DebugLog.error(
                     LogTag.API,
-                    "POST $path: HTTP ${response.code}, начало тела: ${body.take(200)}",
+                    "POST $path: HTTP ${response.code}, початок тіла: ${body.take(200)}",
                 )
                 // 401 без тела с WWW-Authenticate — это отдельный шлюз на
                 // unlock-хосте, а не отказ по подписи: различать важно.
                 val gate = response.header("WWW-Authenticate")
                 if (gate != null) {
-                    DebugLog.error(LogTag.API, "POST $path: сервер требует авторизацию «$gate»")
+                    DebugLog.error(LogTag.API, "POST $path: сервер вимагає авторизацію «$gate»")
                 }
                 DebugLog.trace(
                     LogTag.API,
@@ -192,15 +200,15 @@ class UnlockApi(private val proxy: ProxySettings = ProxySettings()) {
                 throw IllegalStateException("HTTP ${response.code} на $path")
             }
             if (body.isBlank()) {
-                DebugLog.error(LogTag.API, "POST $path: пустой ответ")
-                throw IllegalStateException("пустой ответ сервера")
+                DebugLog.error(LogTag.API, "POST $path: порожня відповідь")
+                throw IllegalStateException("порожня відповідь сервера")
             }
             val json = try {
                 UnlockCrypto.decryptResponse(body, ssecurity)
             } catch (error: Exception) {
                 DebugLog.error(
                     LogTag.API,
-                    "POST $path: не расшифрован ответ, начало: ${body.take(200)}",
+                    "POST $path: відповідь не розшифровано, початок: ${body.take(200)}",
                 )
                 throw error
             }
@@ -215,8 +223,4 @@ class UnlockApi(private val proxy: ProxySettings = ProxySettings()) {
     }
 
     private val EMPTY = "application/octet-stream".toMediaType()
-
-    /** Прокси нужен только если реально включён HTTP. */
-    private val ProxySettings.isEnabled: Boolean
-        get() = type != ProxyType.NONE
 }

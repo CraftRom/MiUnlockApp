@@ -1,0 +1,55 @@
+name: Build
+
+# Tests and an installable debug APK for every pull request and push to main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LC_ALL: C.UTF-8 # test class names contain Cyrillic
+
+jobs:
+  build:
+    name: Tests and debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Chaquopy compiles the bundled Python 3.11 code with a matching interpreter.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+
+      - run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiUnlockApp-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      # Every screen rendered by the tests: visual changes are visible without a phone.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: app/build/screens
+          if-no-files-found: ignore

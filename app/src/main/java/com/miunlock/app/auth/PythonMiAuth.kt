@@ -96,7 +96,7 @@ class PythonMiAuth(context: Context) {
         }
         // Запрет частых попыток отдаём наверх: там покажем, сколько ждать.
         if (result.optInt("retryAfter", 0) > 0) {
-            DebugLog.add(LogLevel.WARN, LogTag.AUTH, "отправка $method отложена: ${result.optString("error")}")
+            DebugLog.add(LogLevel.WARN, LogTag.AUTH, "надсилання $method відкладено: ${result.optString("error")}")
             return result
         }
         requireOk(result)
@@ -132,14 +132,14 @@ class PythonMiAuth(context: Context) {
         if (cookies.isEmpty()) return@withContext
         val payload = JSONObject(cookies as Map<*, *>).toString()
         runCatching { call("apply_session", payload) }
-            .onFailure { DebugLog.warn(LogTag.AUTH, "cookies сессии не применены: ${it.message}") }
+            .onFailure { DebugLog.warn(LogTag.AUTH, "cookies сесії не застосовано: ${it.message}") }
         Unit
     }
 
     suspend fun accountZone(): AccountZone = withContext(Dispatchers.IO) {
         val result = call("account_zone")
         if (!result.optBoolean("ok")) {
-            DebugLog.warn(LogTag.AUTH, "регион аккаунта не получен: ${result.optString("error")}")
+            DebugLog.warn(LogTag.AUTH, "регіон акаунта не отримано: ${result.optString("error")}")
             return@withContext AccountZone("", "")
         }
         AccountZone(result.optString("region"), result.optString("zone"), result.optString("userId"))
@@ -156,7 +156,7 @@ class PythonMiAuth(context: Context) {
     suspend fun refresh(sid: String, cookies: Map<String, String>): RefreshedSession? = withContext(Dispatchers.IO) {
         val payload = JSONObject(cookies as Map<*, *>).toString()
         val result = runCatching { call("refresh", sid, payload) }.getOrElse { error ->
-            DebugLog.warn(LogTag.AUTH, "обновление сессии не удалось: ${error.message}")
+            DebugLog.warn(LogTag.AUTH, "оновлення сесії не вдалося: ${error.message}")
             return@withContext null
         }
         if (!result.optBoolean("ok")) {
@@ -168,7 +168,7 @@ class PythonMiAuth(context: Context) {
                         ", Set-Cookie [${e.optJSONArray("setCookie")?.let { a -> List(a.length()) { a.optString(it) } }?.joinToString().orEmpty()}]"
                 }
             }
-            DebugLog.warn(LogTag.AUTH, "сессия не обновлена: ${result.optString("error")}")
+            DebugLog.warn(LogTag.AUTH, "сесію не оновлено: ${result.optString("error")}")
             detail.forEach { DebugLog.add(LogLevel.TRACE, LogTag.AUTH, it) }
             return@withContext null
         }
@@ -180,17 +180,11 @@ class PythonMiAuth(context: Context) {
         }?.joinToString().orEmpty()
         DebugLog.add(
             LogLevel.INFO, LogTag.AUTH,
-            "сессия обновлена: cookies ${fresh.size}, " +
-                "токен ${if (result.optString("token").isEmpty()) "нет" else "есть"}, " +
-                "выдал [$stsNames], домен ${result.optString("stsDomain").ifBlank { "?" }}",
+            "сесію оновлено: cookies ${fresh.size}, " +
+                "токен ${if (result.optString("token").isEmpty()) "немає" else "є"}, " +
+                "видав [$stsNames], домен ${result.optString("stsDomain").ifBlank { "?" }}",
         )
         RefreshedSession(fresh, result.optString("ssecurity"), result.optString("token"), result.optString("stsDomain"))
-    }
-
-    suspend fun exchange(sid: String): Pair<String, String> {
-        val result = call("exchange", sid)
-        requireOk(result)
-        return result.getString("token") to result.getString("deviceId")
     }
 
     /** Полный набор данных сервисной сессии — нужен режиму разблокировки. */
@@ -211,14 +205,14 @@ class PythonMiAuth(context: Context) {
             DebugLog.add(
                 LogLevel.INFO,
                 LogTag.AUTH,
-                "обмен $sid: ключ ${d.optString("keySource")}, cookies ${d.opt("cookies")} | $attempts",
+                "обмін $sid: ключ ${d.optString("keySource")}, cookies ${d.opt("cookies")} | $attempts",
             )
             DebugLog.add(
                 LogLevel.INFO,
                 LogTag.AUTH,
-                "проверка личности: securityStatus ${d.optInt("securityStatus")}, " +
-                    "требуется подтверждение " +
-                    if (d.optString("notification").isBlank()) "нет" else "да — ${d.optString("notification")}",
+                "перевірка особи: securityStatus ${d.optInt("securityStatus")}, " +
+                    "потрібне підтвердження " +
+                    if (d.optString("notification").isBlank()) "немає" else "так — ${d.optString("notification")}",
             )
             if (d.has("stsStatus") || d.has("sts")) {
                 val names = d.optJSONArray("stsCookies")?.let { a -> List(a.length()) { a.optString(it) } }
@@ -229,14 +223,14 @@ class PythonMiAuth(context: Context) {
                 DebugLog.add(
                     LogLevel.INFO, LogTag.AUTH,
                     "STS $sid: HTTP ${d.optInt("stsStatus")}, cookies [$names], " +
-                        "токен сервиса ${if (d.optBoolean("serviceToken")) "есть" else "нет"}, " +
-                        "хост ${d.optString("locationHost")}${d.optString("locationPath")}, параметры [$params]",
+                        "токен сервісу ${if (d.optBoolean("serviceToken")) "є" else "немає"}, " +
+                        "хост ${d.optString("locationHost")}${d.optString("locationPath")}, параметри [$params]",
                 )
                 d.optJSONObject("locationFlags")?.let { flags ->
                     val list = flags.keys().asSequence().sorted()
                         .joinToString(", ") { "$it=${flags.optString(it)}" }
                     if (list.isNotBlank()) {
-                        DebugLog.add(LogLevel.INFO, LogTag.AUTH, "флаги входа $sid: $list")
+                        DebugLog.add(LogLevel.INFO, LogTag.AUTH, "прапорці входу $sid: $list")
                     }
                 }
                 val sts = d.optJSONArray("sts")
@@ -255,18 +249,18 @@ class PythonMiAuth(context: Context) {
                     DebugLog.add(
                         LogLevel.TRACE, LogTag.AUTH,
                         "STS ${e.optString("variant")}: ${e.optInt("status")} → ${e.optString("finalHost")}" +
-                            (if (e.optString("wwwAuth").isNotBlank()) ", требует авторизацию «${e.optString("wwwAuth")}»" else "") +
-                            ", тело ${e.optInt("len")} байт, Set-Cookie [$set]",
+                            (if (e.optString("wwwAuth").isNotBlank()) ", вимагає авторизацію «${e.optString("wwwAuth")}»" else "") +
+                            ", тіло ${e.optInt("len")} байт, Set-Cookie [$set]",
                     )
                     // Отдельной строкой: что именно ушло на сервер. Без этого
                     // «401» не отличить от «cookie не та».
                     DebugLog.add(
                         LogLevel.TRACE, LogTag.AUTH,
-                        "  отправлено [$sent], Cookie ${e.optInt("requestCookieLen")} байт, " +
+                        "  надіслано [$sent], Cookie ${e.optInt("requestCookieLen")} байт, " +
                             "Location «${e.optString("location")}», тип «${e.optString("contentType")}»",
                     )
                     if (e.optString("body").isNotBlank()) {
-                        DebugLog.add(LogLevel.TRACE, LogTag.AUTH, "  ответ: ${e.optString("body")}")
+                        DebugLog.add(LogLevel.TRACE, LogTag.AUTH, "  відповідь: ${e.optString("body")}")
                     }
                     e.optJSONObject("headers")?.let { headers ->
                         val list = headers.keys().asSequence()
@@ -282,7 +276,7 @@ class PythonMiAuth(context: Context) {
             if (!d.optBoolean("hasNonce")) {
                 DebugLog.warn(
                     LogTag.AUTH,
-                    "поля ответа: ${d.optJSONArray("keys")?.let { a -> List(a.length()) { a.optString(it) } }}",
+                    "поля відповіді: ${d.optJSONArray("keys")?.let { a -> List(a.length()) { a.optString(it) } }}",
                 )
             }
         }
@@ -390,7 +384,7 @@ class PythonMiAuth(context: Context) {
             .writeTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
         if (proxy.isEnabled) {
-            require(proxy.isValid) { "Укажите корректные адрес и порт прокси" }
+            require(proxy.isValid) { "Вкажіть правильні адресу й порт проксі" }
             builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxy.host, proxy.port)))
             if (proxy.username.isNotBlank()) {
                 builder.proxyAuthenticator { _, response ->

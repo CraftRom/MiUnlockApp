@@ -37,15 +37,15 @@ class AuthDumpTest {
     @Test
     fun `в дампе разблокировки нет значений секретов`() {
         val dump = AuthDump.forUnlock(session, SavedDeviceToken("testdevice", "DEVICE_TOKEN_OK", "1000000001"), ProxySettings())
-        assertFalse("serviceToken утёк", dump.contains("SECRET_SERVICE_TOKEN"))
-        assertFalse("ssecurity утёк", dump.contains("SECRET_SSECURITY"))
-        assertFalse("passToken утёк", dump.contains("SECRET_PASS_TOKEN"))
+        assertFalse("serviceToken витік", dump.contains("SECRET_SERVICE_TOKEN"))
+        assertFalse("ssecurity витік", dump.contains("SECRET_SSECURITY"))
+        assertFalse("passToken витік", dump.contains("SECRET_PASS_TOKEN"))
     }
 
     @Test
     fun `в дампе подачи нет значения токена`() {
         val dump = AuthDump.forApply(credentials, ProxySettings())
-        assertFalse("токен утёк", dump.contains("SECRET_APPLY_TOKEN"))
+        assertFalse("токен витік", dump.contains("SECRET_APPLY_TOKEN"))
     }
 
     @Test
@@ -70,6 +70,6 @@ class AuthDumpTest {
     @Test
     fun `пустые значения помечаются явно`() {
         val dump = AuthDump.forApply(Credentials(), ProxySettings())
-        assertTrue(dump.contains("apply.token=нет"))
+        assertTrue(dump.contains("apply.token=немає"))
     }
 }

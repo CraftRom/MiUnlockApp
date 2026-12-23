@@ -28,13 +28,21 @@ data class ProxySettings(
 
 data class UserSettings(
     val credentials: Credentials = Credentials(),
-    val delayMs: Int = 500,
+    val delayMs: Int = SubmitTiming.DEFAULT_ADVANCE_MS,
+    /** Опережение считается по RTT прямо перед отправкой; ползунок это отключает. */
+    val autoDelay: Boolean = true,
+    /** Квота исчерпана — ждать следующей полуночи, а не останавливаться. */
+    val repeatDaily: Boolean = true,
     val proxyType: ProxyType = ProxyType.NONE,
     val httpProxy: ProxySettings = ProxySettings(type = ProxyType.HTTP),
-    val autoResume: Boolean = false,
+    val autoResume: Boolean = true,
+    /** Коли система востаннє обірвала очікування; лише для показу. */
+    val interruptedAt: Long? = null,
+    /** Остання відповідь Xiaomi на заявку; переживає перехід до очікування й перезапуск. */
+    val lastAnswer: LastAnswer? = null,
     val vibration: Boolean = true,
     val statusNotifications: Boolean = true,
-    val language: String = "ru",
+    val language: String = "uk",
     /** Пользователь нажал «Принять» с галочкой — окно про «попробуйте завтра» больше не показываем. */
     val hideRetryLaterHint: Boolean = false,
 ) {
@@ -45,11 +53,20 @@ data class UserSettings(
         }
 }
 
-enum class RunPhase { IDLE, CHECKING, WAITING, WARMING, SENDING, SUCCESS, ERROR, STOPPED }
+/** @param unexplained відповідь ще не пояснено людині: «спробуйте завтра» — не відмова. */
+data class LastAnswer(val atMs: Long, val message: String, val unexplained: Boolean = false)
+
+enum class RunPhase {
+    IDLE, CHECKING, WAITING, WARMING, SENDING, SUCCESS, ERROR, STOPPED;
+
+    /** Фонова подача триває. */
+    val isRunning: Boolean
+        get() = this == CHECKING || this == WAITING || this == WARMING || this == SENDING
+}
 
 data class ServiceSnapshot(
     val phase: RunPhase = RunPhase.IDLE,
-    val message: String = "Готово к запуску",
+    val message: String = "Готово до запуску",
     val target: Instant? = null,
     val lastServerTime: Instant? = null,
     val lastUpdated: Instant = Instant.now(),
@@ -67,6 +84,18 @@ data class StateResult(
     val buttonState: Int = -1,
 )
 
+/** Чи надсилати заявку ще раз тієї ж ночі. */
+enum class FollowUp {
+    /** Вирок або пряма відмова: повтор сьогодні нічого не змінить. */
+    NONE,
+
+    /** Сесія скінчилася або стався збій: заявку не розглянуто, а квота ще може бути. */
+    AT_ONCE,
+
+    /** Відповідь без вироку: сервер приймає наступну заявку не раніше ніж за хвилину. */
+    AFTER_PAUSE,
+}
+
 data class ApplyResult(
     val code: Int,
     val message: String,
@@ -74,17 +103,27 @@ data class ApplyResult(
     val successful: Boolean = false,
     /** Xiaomi не подтвердил результат явно: правду даст только проверка статуса. */
     val needsStateCheck: Boolean = false,
-)
+    val followUp: FollowUp = FollowUp.NONE,
+    /** Акаунт заблоковано назавжди: щоденне повторення не має сенсу. */
+    val banned: Boolean = false,
+) {
+    companion object {
+        /**
+         * З відповідей на основну й запасну заявки: Xiaomi розглядає одну, на
+         * іншу каже «спробуйте за хвилину», тож важить та, де є вирок.
+         */
+        fun best(answers: List<ApplyResult>): ApplyResult? =
+            answers.firstOrNull { it.successful } ?: answers.firstOrNull { !it.needsStateCheck } ?: answers.firstOrNull()
+    }
+}
 
 sealed interface AppIntent {
     data class SetToken(val value: String) : AppIntent
     data class SetDeviceId(val value: String) : AppIntent
     data class SetDelay(val value: Int) : AppIntent
-    data class SetProxyType(val value: ProxyType) : AppIntent
-    data class SetProxyHost(val value: String) : AppIntent
-    data class SetProxyPort(val value: String) : AppIntent
-    data class SetProxyUsername(val value: String) : AppIntent
-    data class SetProxyPassword(val value: String) : AppIntent
+    data object EnableAutoDelay : AppIntent
+    data class SetRepeatDaily(val value: Boolean) : AppIntent
+    data class SetProxy(val value: ProxySettings) : AppIntent
     data class SetAutoResume(val value: Boolean) : AppIntent
     data class SetVibration(val value: Boolean) : AppIntent
     data class SetHideRetryLaterHint(val value: Boolean) : AppIntent
@@ -94,6 +133,7 @@ sealed interface AppIntent {
     data object Start : AppIntent
     data object Stop : AppIntent
     data object CheckNow : AppIntent
+    data object AnswerExplained : AppIntent
     data object CheckProxy : AppIntent
     data object DismissMessage : AppIntent
 }

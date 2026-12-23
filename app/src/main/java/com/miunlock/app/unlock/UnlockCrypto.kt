@@ -69,7 +69,7 @@ object UnlockCrypto {
 
     fun hexToBytes(hex: String): ByteArray {
         val clean = hex.trim()
-        require(clean.length % 2 == 0) { "нечётная длина hex" }
+        require(clean.length % 2 == 0) { "непарна довжина hex" }
         val out = ByteArray(clean.length / 2)
         var i = 0
         while (i < clean.length) {
@@ -118,7 +118,7 @@ object UnlockCrypto {
     /** Ответ сервера: base64 -> AES -> внутренний base64 -> JSON. */
     fun decryptResponse(body: String, ssecurity: String): JSONObject {
         val trimmed = body.trim()
-        require(trimmed.isNotEmpty()) { "пустой ответ" }
+        require(trimmed.isNotEmpty()) { "порожня відповідь" }
         // Ответ может прийти незашифрованным (ошибка шлюза, HTML от прокси).
         // Пользователю нужен внятный текст, а не «bad base-64».
         val jsonBytes = try {
@@ -127,7 +127,7 @@ object UnlockCrypto {
             Base64.getDecoder().decode(String(plain, StandardCharsets.UTF_8))
         } catch (error: Exception) {
             throw IllegalStateException(
-                "ответ сервера не расшифрован — проверьте зону и сессию аккаунта",
+                "відповідь сервера не розшифровано — перевірте зону й сесію акаунта",
                 error,
             )
         }
@@ -140,14 +140,14 @@ object UnlockCrypto {
      */
     private fun decodeKey(ssecurity: String): ByteArray {
         val clean = ssecurity.trim()
-        require(clean.isNotEmpty()) { "ssecurity пустой — войдите в аккаунт заново" }
+        require(clean.isNotEmpty()) { "ssecurity порожній — увійдіть в акаунт заново" }
         val key = try {
             Base64.getDecoder().decode(clean)
         } catch (error: IllegalArgumentException) {
-            throw IllegalStateException("ssecurity не base64 — сессия повреждена", error)
+            throw IllegalStateException("ssecurity не base64 — сесію пошкоджено", error)
         }
         require(key.size == 16) {
-            "ssecurity дал ${key.size} байт вместо 16 — сессия повреждена, войдите заново"
+            "ssecurity дав ${key.size} байт замість 16 — сесію пошкоджено, увійдіть заново"
         }
         return key
     }

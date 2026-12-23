@@ -1,5 +1,6 @@
 package com.miunlock.app.data
 
+import com.miunlock.app.domain.FollowUp
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,7 +24,7 @@ class XiaomiApiTest {
         """.trimIndent())
         val result = api.parseState(json)
         assertEquals(1, result.code)
-        assertTrue(result.message.contains("уже получен"))
+        assertTrue(result.message.contains("вже отримано"))
     }
 
     @Test
@@ -62,7 +63,7 @@ class XiaomiApiTest {
         val result = api.parseApply(json)
         assertEquals(3, result.code)
         assertFalse(result.successful)
-        assertTrue(result.message.contains("Лимит заявок исчерпан"))
+        assertTrue(result.message.contains("Ліміт заявок вичерпано"))
     }
 
     @Test
@@ -79,7 +80,7 @@ class XiaomiApiTest {
         val result = api.parseApply(json)
         assertEquals(1, result.code)
         assertTrue(result.successful)
-        assertEquals("Заявка успешно подана", result.message)
+        assertEquals("Заявку успішно подано", result.message)
     }
 
     /** 100003 — не отказ: Xiaomi не подтвердил и не отказал, правду даст статус. */
@@ -90,7 +91,7 @@ class XiaomiApiTest {
         assertEquals(7, result.code)
         assertFalse(result.successful)
         assertTrue(result.needsStateCheck)
-        assertTrue(result.message.contains("не подтвердил"))
+        assertTrue(result.message.contains("не підтвердила"))
     }
 
     /** Незнакомый apply_result нельзя называть отказом — только «проверяю статус». */
@@ -129,7 +130,7 @@ class XiaomiApiTest {
         val json = JSONObject("""{"code": 0, "data": {"is_pass": 4, "button_state": 3}}""")
         val result = api.parseState(json)
         assertEquals(4, result.code)
-        assertTrue(result.message.contains("менее 30 дней"))
+        assertTrue(result.message.contains("менше 30 днів"))
     }
 
     /** Незнакомое сочетание — это не «аккаунт молодой», а именно незнакомый статус. */
@@ -140,5 +141,18 @@ class XiaomiApiTest {
         assertEquals(5, result.code)
         assertTrue(result.message.contains("is_pass=7"))
         assertTrue(result.message.contains("button_state=9"))
+    }
+
+    @Test
+    fun `повторюємо лише нерозглянуті заявки`() {
+        fun followUp(body: String) = api.parseApply(JSONObject(body)).followUp
+        assertEquals(FollowUp.AT_ONCE, followUp("""{"code": 100004}"""))
+        assertEquals(FollowUp.AT_ONCE, followUp("""{"code": 500, "msg": "busy"}"""))
+        assertEquals(FollowUp.AT_ONCE, followUp("""{"code": 0}"""))
+        assertEquals(FollowUp.AFTER_PAUSE, followUp("""{"code": 100003}"""))
+        assertEquals(FollowUp.AFTER_PAUSE, followUp("""{"code": 0, "data": {"apply_result": 6}}"""))
+        for (verdict in 1..4) assertEquals(FollowUp.NONE, followUp("""{"code": 0, "data": {"apply_result": $verdict}}"""))
+        assertEquals(FollowUp.NONE, followUp("""{"code": 100001}"""))
+        assertTrue(api.parseApply(JSONObject("""{"code": 100009}""")).banned)
     }
 }

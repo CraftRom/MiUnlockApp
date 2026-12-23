@@ -61,7 +61,7 @@ object DebugLog {
 
     /** Выбранный язык интерфейса: от него зависит, на каком языке тексты в логе. */
     @Volatile
-    private var uiLanguage: String = "ru"
+    private var uiLanguage: String = "uk"
 
     /**
      * Данные сессии для воспроизведения запросов вне телефона.
@@ -107,7 +107,7 @@ object DebugLog {
 
     fun clear() {
         _events.value = emptyList()
-        Log.i(TAG, "Журнал очищен")
+        Log.i(TAG, "Журнал очищено")
     }
 
     /**

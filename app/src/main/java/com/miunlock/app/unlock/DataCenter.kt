@@ -39,7 +39,7 @@ object DataCenter {
         val ranges = runCatching { fetchRanges() }.getOrElse { error ->
             DebugLog.warn(
                 LogTag.API,
-                "дата-центр: список диапазонов не получен (${error.message}), беру зону по региону",
+                "дата-центр: список діапазонів не отримано (${error.message}), беру зону за регіоном",
             )
             return@withContext null
         }
@@ -50,9 +50,9 @@ object DataCenter {
             LogLevel.INFO,
             LogTag.API,
             if (hit != null) {
-                "дата-центр аккаунта: $hit (uid $numeric)"
+                "дата-центр акаунта: $hit (uid $numeric)"
             } else {
-                "дата-центр: uid $numeric не попал ни в один диапазон, беру зону по региону"
+                "дата-центр: uid $numeric не потрапив у жоден діапазон, беру зону за регіоном"
             },
         )
         hit
@@ -69,11 +69,11 @@ object DataCenter {
         }
         try {
             if (connection.responseCode != 200) {
-                throw IllegalStateException("конфиг вернул HTTP ${connection.responseCode}")
+                throw IllegalStateException("конфіг повернув HTTP ${connection.responseCode}")
             }
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             val idc = JSONObject(body).optJSONObject("data")?.optJSONObject("idc")
-                ?: throw IllegalStateException("в конфиге нет блока idc")
+                ?: throw IllegalStateException("у конфігу немає блоку idc")
             val out = mutableListOf<Pair<String, List<LongRange>>>()
             for (zone in idc.keys()) {
                 val info = idc.optJSONObject(zone) ?: continue

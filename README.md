@@ -4,9 +4,9 @@
 
 **A companion for applying to unlock a Xiaomi bootloader and for unlocking it straight from a phone.**
 
-[![Русский](https://img.shields.io/badge/README-%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-ff6900)](README_RU.md)
+[![Українська](https://img.shields.io/badge/README-%D0%A3%D0%BA%D1%80%D0%B0%D1%97%D0%BD%D1%81%D1%8C%D0%BA%D0%B0-ff6900)](README_UK.md)
 [![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-ff6900)](README_ZH.md)
-[![Version](https://img.shields.io/badge/version-1.5-ff6900)](https://github.com/Matvel007/MiUnlockApp/releases)
+[![Version](https://img.shields.io/badge/releases-GitHub-ff6900)](https://github.com/CraftRom/MiUnlockApp/releases)
 
 </div>
 
@@ -18,10 +18,10 @@
 ## Screenshots
 
 <div align="center">
-  <img src="Screenshots/Mode%20selection.png" width="160" alt="Mode selection">
-  <img src="Screenshots/Bootloader%20unlock.png" width="160" alt="Bootloader unlock">
-  <img src="Screenshots/main.jpg" width="160" alt="Application mode">
-  <img src="Screenshots/settings.jpg" width="160" alt="Settings screen">
+  <img src="Screenshots/en-home.png" width="180" alt="Home">
+  <img src="Screenshots/en-apply.png" width="180" alt="Application">
+  <img src="Screenshots/en-unlock.png" width="180" alt="Bootloader unlock">
+  <img src="Screenshots/en-settings.png" width="180" alt="Settings">
 </div>
 
 ## What It Does
@@ -42,11 +42,16 @@ Application mode:
 - Check whether the account is ready for an unlock application.
 - Measure Xiaomi API response time during the check and automatically set a recommended request advance.
 - Wait for the right time and send the application automatically.
+- Retry every day until Xiaomi grants the permission (can be turned off).
+- If the application was not considered because of a server failure, a dropped connection or an expired session, check the account status and send it again the same night, a limited number of times.
+- If the phone wakes the app within ten minutes after midnight in Beijing, send the application right away instead of waiting a day.
+- Keep Xiaomi's last answer and its explanation on screen while waiting for the next quota.
+- Show local and Beijing time next to the quota countdown.
 - Optionally route Xiaomi Account sign-in, API checks, and the application request through an HTTP proxy.
 - Stay active in the background with the screen off.
 - Show a live status in notifications, including a stop button.
 - Detailed log of every step with a “Copy full log” button — if something fails, the whole log is one tap away.
-- Switch between Russian, English and Chinese in the settings of either mode.
+- Switch between Ukrainian, English and Chinese in the settings of either mode.
 - Keep account details on the device only.
 - Run on both 64-bit (arm64-v8a) and 32-bit (armeabi-v7a) ARM devices, as well as x86_64 (Chromebooks, emulators).
 
@@ -175,16 +180,17 @@ account-and-device pair is unique, so a link made on another phone does not coun
 - If configured, proxy address and credentials are kept locally on the device to use the chosen proxy for Xiaomi API requests.
 - Without a configured proxy, account details are sent only to Xiaomi. A proxy provider can observe connection metadata; use only a proxy you trust.
 
-## Community
-
-Questions, test builds and feedback live in the [4PDA thread](https://4pda.to/forum/index.php?showtopic=1124335). The app has a 4PDA button in the header that opens it.
-
 ## License
 
 This project is available under the [MIT License](LICENSE).
 
-<div align="center">
+## Builds And Releases
 
-Made for Android with ChatGPT 5.6 Terra and DeepSeek-V4.1 Flash ❤️
+- **Build** runs the tests and attaches a debug APK to every pull request and push to `main`.
+- **Release** starts on a `vMAJOR.MINOR.PATCH` tag, signs the APK, builds the changelog with [git-cliff](https://git-cliff.org) and publishes the release in this repository. Tags with a suffix (`v1.6.0-rc.1`) become prereleases.
 
-</div>
+```sh
+git tag v1.6.0 && git push origin v1.6.0
+```
+
+Repository secrets required by **Release**: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.

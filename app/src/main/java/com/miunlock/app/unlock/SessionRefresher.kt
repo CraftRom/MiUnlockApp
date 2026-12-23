@@ -25,10 +25,12 @@ class SessionRefresher(context: Context, private val store: UnlockStore) {
         if (session.cookies.isEmpty() || session.sid.isBlank()) {
             DebugLog.add(
                 LogLevel.TRACE, LogTag.AUTH,
-                "сессия не обновляется: нет cookies или имени сервиса",
+                "сесія не оновлюється: немає cookies або назви сервісу",
             )
             return session
         }
+        // После перезапуска процесса Python-модуль о прокси ещё не знает.
+        runCatching { auth.setProxy(store.proxy()) }
         val fresh = auth.refresh(session.sid, session.cookies) ?: return session
         val updated = mergeRefreshed(
             session = session,

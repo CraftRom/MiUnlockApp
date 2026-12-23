@@ -3,13 +3,18 @@ package com.miunlock.app
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.Build
 import android.util.Log
+import androidx.core.app.NotificationCompat
 import com.miunlock.app.data.AppContainer
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogLevel
 import com.miunlock.app.data.LogTag
+import com.miunlock.app.domain.defaultLanguage
 import com.miunlock.app.service.UnlockService
+import com.miunlock.app.ui.pickLang
 import java.io.File
 
 class MiUnlockApp : Application() {
@@ -36,7 +41,7 @@ class MiUnlockApp : Application() {
                 val report = DebugLog.exportText() +
                     "\n--- crash ---\n${thread.name}\n" + error.stackTraceToString()
                 crashFile().writeText(report)
-            }.onFailure { Log.e("MiUnlockApp", "не удалось сохранить отчёт о падении", it) }
+            }.onFailure { Log.e("MiUnlockApp", "не вдалося зберегти звіт про збій", it) }
             previous?.uncaughtException(thread, error)
         }
     }
@@ -51,9 +56,35 @@ class MiUnlockApp : Application() {
             DebugLog.add(
                 LogLevel.ERROR,
                 LogTag.APP,
-                "прошлый запуск завершился падением:\n${text.takeLast(4000)}",
+                "попередній запуск завершився збоєм:\n${text.takeLast(4000)}",
             )
         }
+    }
+
+    /** Службу не можна запустити з фону: просимо відкрити застосунок. */
+    fun notifyNeedsOpening() {
+        val language = defaultLanguage()
+        val notification = NotificationCompat.Builder(this, UnlockService.RESULT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(pickLang(language, "Відкрийте MiUnlockApp", "Open MiUnlockApp", "请打开 MiUnlockApp"))
+            .setContentText(
+                pickLang(
+                    language,
+                    "Телефон зупинив очікування квоти.",
+                    "The phone stopped waiting for the quota.",
+                    "手机中止了名额等待。",
+                ),
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this, 0, Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .build()
+        getSystemService(NotificationManager::class.java).notify(NEEDS_OPENING_ID, notification)
     }
 
     private fun crashFile() = File(filesDir, "last_crash.txt")
@@ -86,5 +117,9 @@ class MiUnlockApp : Application() {
                 }
             )
         }
+    }
+
+    private companion object {
+        const val NEEDS_OPENING_ID = 6903
     }
 }

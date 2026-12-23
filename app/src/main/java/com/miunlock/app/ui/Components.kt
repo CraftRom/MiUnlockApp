@@ -1,413 +1,466 @@
 package com.miunlock.app.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.miunlock.app.R
-import com.miunlock.app.data.DebugLog
-import com.miunlock.app.data.LogLevel
-import com.miunlock.app.data.LogTag
-import com.miunlock.app.ui.theme.MiOrange
-import kotlinx.coroutines.delay
+import com.miunlock.app.domain.ProxySettings
+import com.miunlock.app.domain.ProxyType
+import com.miunlock.app.ui.theme.statusColors
 
-/** Общие элементы оформления. Вынесены из MainActivity, чтобы не дублировать в новых экранах. */
+private val ScreenPadding = 16.dp
 
+/** На планшеті та в альбомній орієнтації вміст не розтягується на всю ширину. */
+private val MaxContentWidth = 640.dp
+
+private val screenInsets: WindowInsets
+    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
+/**
+ * Каркас усіх екранів: шапка, прокручуваний вміст, закріплені внизу дії.
+ *
+ * Вміст малюється від краю до краю, а відступи під статус-бар, навігацію, виріз
+ * і клавіатуру рахуються тут — окремим екранам про них думати не треба.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PaperBackground() {
-    val color = MaterialTheme.colorScheme.outline.copy(alpha = .07f)
-    Canvas(Modifier.fillMaxSize()) {
-        var y = 28f
-        while (y < size.height) {
-            drawLine(color, Offset(0f, y), Offset(size.width, y), 1f)
-            y += 34f
+fun AppScaffold(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    snackbarHost: @Composable () -> Unit = {},
+    bottomActions: (@Composable RowScope.() -> Unit)? = null,
+    itemSpacing: Dp = 12.dp,
+    content: LazyListScope.() -> Unit,
+) {
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val insets = screenInsets
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        contentWindowInsets = insets,
+        snackbarHost = snackbarHost,
+        topBar = {
+            TopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Назад", "Back", "返回"))
+                        }
+                    }
+                },
+                actions = actions,
+                windowInsets = insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
+                scrollBehavior = scroll,
+            )
+        },
+        bottomBar = { bottomActions?.let { BottomActions(it) } },
+    ) { padding ->
+        BoxWithConstraints(Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding()) {
+            val direction = LocalLayoutDirection.current
+            val side = maxOf(ScreenPadding, (maxWidth - MaxContentWidth) / 2)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = maxOf(side, padding.calculateStartPadding(direction) + ScreenPadding),
+                    end = maxOf(side, padding.calculateEndPadding(direction) + ScreenPadding),
+                    top = padding.calculateTopPadding() + 8.dp,
+                    bottom = padding.calculateBottomPadding() + 16.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(itemSpacing),
+                content = content,
+            )
         }
     }
 }
 
+/** Головні дії внизу екрана, над системною навігацією. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SketchCard(container: Color? = null, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().border(
-            1.4.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = .55f),
-            RoundedCornerShape(22.dp),
-        ),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = container ?: MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    ) {
-        Column(Modifier.padding(17.dp), content = content)
-    }
-}
-
-@Composable
-fun SectionTitle(number: String, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
-        Box(Modifier.size(34.dp).background(MiOrange, CircleShape), contentAlignment = Alignment.Center) {
-            Text(number, color = Color.White, fontWeight = FontWeight.Black, fontSize = 12.sp)
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(title, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-    }
-}
-
-/** Живая волнистая линия — разделитель. */
-@Composable
-fun DoodleDivider(modifier: Modifier = Modifier, height: Int = 64) {
-    val outlineColor = MaterialTheme.colorScheme.outline.copy(alpha = .55f)
-    val transition = rememberInfiniteTransition(label = "divider")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1700, easing = LinearEasing)),
-        label = "wavePhase",
-    )
-    Canvas(modifier.width(20.dp).height(height.dp)) {
-        val x = size.width / 2
-        val path = Path().apply {
-            moveTo(x, 0f)
-            var y = 0f
-            while (y < size.height) {
-                lineTo(x + kotlin.math.sin((y / 9f - phase).toDouble()).toFloat() * 2.3f, y)
-                y += 2f
-            }
-        }
-        drawPath(path, outlineColor, style = Stroke(2f))
-    }
-}
-
-/** Горизонтальный вариант того же разделителя. */
-@Composable
-fun DoodleDividerHorizontal(height: Int = 18) {
-    val outlineColor = MaterialTheme.colorScheme.outline.copy(alpha = .55f)
-    val transition = rememberInfiniteTransition(label = "dividerH")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1700, easing = LinearEasing)),
-        label = "wavePhaseH",
-    )
-    Canvas(Modifier.fillMaxWidth().height(height.dp)) {
-        val y = size.height / 2
-        val path = Path().apply {
-            moveTo(0f, y)
-            var x = 0f
-            while (x < size.width) {
-                lineTo(x, y + kotlin.math.sin((x / 9f - phase).toDouble()).toFloat() * 2.3f)
-                x += 2f
-            }
-        }
-        drawPath(path, outlineColor, style = Stroke(2f))
-    }
-}
-
-@Composable
-fun ConsoleIcon(color: Color) {
-    Canvas(Modifier.size(27.dp)) {
-        drawLine(color, Offset(size.width * .25f, size.height * .25f), Offset(size.width * .10f, size.height * .50f), 3.8f, StrokeCap.Round)
-        drawLine(color, Offset(size.width * .10f, size.height * .50f), Offset(size.width * .25f, size.height * .75f), 3.8f, StrokeCap.Round)
-        drawLine(color, Offset(size.width * .46f, size.height * .78f), Offset(size.width * .66f, size.height * .22f), 3.8f, StrokeCap.Round)
-        drawLine(color, Offset(size.width * .76f, size.height * .76f), Offset(size.width * .91f, size.height * .76f), 3.8f, StrokeCap.Round)
-    }
-}
-
-/** Значок GitHub с мягким «дыханием», как в шапке режима заявки. */
-@Composable
-fun GithubButton(onClick: () -> Unit) {
-    val transition = rememberInfiniteTransition(label = "github")
-    val scale by transition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
-        label = "githubScale",
-    )
-    IconButton(onClick = onClick) {
-        Icon(
-            painterResource(R.drawable.ic_github),
-            contentDescription = "GitHub",
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(29.dp).graphicsLayer { scaleX = scale; scaleY = scale },
-        )
-    }
-}
-
-/** Значок 4PDA в той же манере, что и GitHub: тот же размер, тинт и «дыхание». */
-@Composable
-fun ForumButton(onClick: () -> Unit) {
-    val transition = rememberInfiniteTransition(label = "forum")
-    val scale by transition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
-        label = "forumScale",
-    )
-    IconButton(onClick = onClick) {
-        Icon(
-            painterResource(R.drawable.ic_4pda),
-            contentDescription = "4PDA",
-            tint = MaterialTheme.colorScheme.onSurface,
-            // Надпись легче залитого глифа GitHub: чуть крупнее, чтобы вес совпал.
-            modifier = Modifier.size(32.dp).graphicsLayer { scaleX = scale; scaleY = scale },
-        )
-    }
-}
-
-/** Стрелка «назад» для заголовков экранов. */
-@Composable
-fun BackArrow() {
-    val color = MaterialTheme.colorScheme.onSurface
-    Canvas(Modifier.size(24.dp)) {
-        drawLine(color, Offset(size.width * .62f, size.height * .22f), Offset(size.width * .32f, size.height * .50f), 3.2f, StrokeCap.Round)
-        drawLine(color, Offset(size.width * .32f, size.height * .50f), Offset(size.width * .62f, size.height * .78f), 3.2f, StrokeCap.Round)
-    }
-}
-
-/** Шестерёнка настроек: восемь трапециевидных зубцов, обод и отверстие в ступице. */
-@Composable
-fun GearIcon() {
-    val color = MaterialTheme.colorScheme.onSurface
-    Canvas(Modifier.size(24.dp)) {
-        val c = Offset(size.width / 2, size.height / 2)
-        val w = size.width
-        val rOuter = w * 0.30f
-        val toothH = w * 0.13f
-        val base = w * 0.26f
-        val top = w * 0.15f
-        repeat(8) { i ->
-            rotate(i * 45f, c) {
-                val path = Path().apply {
-                    moveTo(c.x - base / 2, c.y - rOuter)
-                    lineTo(c.x - top / 2, c.y - rOuter - toothH)
-                    lineTo(c.x + top / 2, c.y - rOuter - toothH)
-                    lineTo(c.x + base / 2, c.y - rOuter)
-                    close()
-                }
-                drawPath(path, color)
-            }
-        }
-        drawCircle(color, radius = rOuter - w * 0.03f, center = c, style = Stroke(w * 0.13f))
-        drawCircle(color, radius = w * 0.085f, center = c, style = Stroke(w * 0.075f))
-    }
-}
-
-@Composable
-fun ConsoleScreen(onBack: () -> Unit) {
-    val events by DebugLog.events.collectAsState()
-    val clipboard = LocalClipboardManager.current
-    val language = LocalLanguage.current
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1800)
-            copied = false
-        }
-    }
-    Box(Modifier.fillMaxSize()) {
-        PaperBackground()
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+private fun BottomActions(content: @Composable RowScope.() -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Консоль", "Console", "日志"), style = MaterialTheme.typography.displaySmall)
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { DebugLog.clear() }) { Text(tr("ОЧИСТИТЬ", "CLEAR", "清空")) }
-                    TextButton(onClick = onBack) { Text(tr("ГОТОВО", "DONE", "完成")) }
-                }
-            }
-            item {
-                Button(
-                    onClick = {
-                        val text = DebugLog.exportText()
-                        clipboard.setText(AnnotatedString(text))
-                        copied = true
-                        DebugLog.add(
-                            LogLevel.INFO,
-                            LogTag.UI,
-                            "лог скопирован в буфер: ${text.length} символов",
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Text(
-                        if (copied) {
-                            tr("СКОПИРОВАНО", "COPIED", "已复制")
-                        } else {
-                            tr("КОПИРОВАТЬ ВЕСЬ ЛОГ", "COPY FULL LOG", "复制完整日志")
-                        },
-                    )
+            // Зі збільшеним шрифтом кнопки не вміщаються поруч — переходять у стовпчик.
+            FlowRow(
+                Modifier
+                    .widthIn(max = MaxContentWidth)
+                    .padding(horizontal = ScreenPadding, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { content() }
+        }
+    }
+}
+
+@Composable
+fun SectionCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    trailing: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(icon, null, Modifier.padding(end = 12.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 Text(
-                    tr(
-                        "Событий: ${events.size}. В копию попадает шапка с моделью, версией Android и сборкой.",
-                        "Events: ${events.size}. The copy includes a header with model, Android version and build.",
-                        "记录数：${events.size}。复制内容包含机型、Android 版本及应用构建信息。",
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.padding(top = 6.dp),
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
+                trailing()
             }
-            if (events.isEmpty()) {
-                item { Text(tr("Событий пока нет", "No events yet", "暂无日志记录"), color = MaterialTheme.colorScheme.secondary) }
-            } else {
-                items(events.reversed()) { event ->
-                    val message = localizedDebugMessage(event.message, language)
-                    val tint = when (event.level) {
-                        LogLevel.ERROR -> Color(0xFFFF6B5E)
-                        LogLevel.WARN -> Color(0xFFFFB74D)
-                        LogLevel.TRACE -> Color(0xFF8C8C8C)
-                        LogLevel.INFO -> MiOrange
-                    }
-                    SketchCard(container = Color(0xFF1E1E1E)) {
-                        Row {
-                            Text(
-                                DebugLog.formatTime(event),
-                                color = MiOrange,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "${event.level.letter} ${event.tag.label}",
-                                color = tint,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Text(
-                            message,
-                            color = Color(0xFFF5F5F5),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            modifier = Modifier.clickable { clipboard.setText(AnnotatedString(message)) },
-                        )
-                    }
+            content()
+        }
+    }
+}
+
+/** Картка-довідка: видно заголовок, текст розкривається за потреби. */
+@Composable
+fun ExpandableCard(title: String, icon: ImageVector = Icons.Filled.Info, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(
+                    onClickLabel = if (open) tr("Згорнути", "Collapse", "收起") else tr("Розгорнути", "Expand", "展开"),
+                    role = Role.Button,
+                ) { open = !open }
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Text(title, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
+            Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null)
+        }
+        AnimatedVisibility(open) {
+            Column(
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+fun BodyText(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+enum class Tone { NEUTRAL, WAITING, ACTIVE, SUCCESS, WARNING, ERROR }
+
+/** Стан: колір, значок і текст. Зміну озвучує TalkBack. */
+@Composable
+fun StatusBanner(
+    tone: Tone,
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    val colors = MaterialTheme.colorScheme
+    val (container, onContainer) = when (tone) {
+        Tone.NEUTRAL -> colors.surfaceContainerHigh to colors.onSurface
+        Tone.WAITING, Tone.ACTIVE -> colors.primaryContainer to colors.onPrimaryContainer
+        Tone.SUCCESS -> MaterialTheme.statusColors.successContainer to MaterialTheme.statusColors.onSuccessContainer
+        Tone.WARNING -> colors.tertiaryContainer to colors.onTertiaryContainer
+        Tone.ERROR -> colors.errorContainer to colors.onErrorContainer
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        shape = MaterialTheme.shapes.large,
+        color = container,
+        contentColor = onContainer,
+    ) {
+        Row(Modifier.padding(16.dp)) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                when (tone) {
+                    Tone.WAITING -> Icon(ImageVector.vectorResource(R.drawable.ic_schedule), null)
+                    Tone.ACTIVE -> CircularProgressIndicator(
+                        Modifier.size(20.dp), color = LocalContentColor.current, strokeWidth = 2.5.dp,
+                    )
+                    Tone.SUCCESS -> Icon(Icons.Filled.CheckCircle, null)
+                    Tone.WARNING, Tone.ERROR -> Icon(Icons.Filled.Warning, null)
+                    Tone.NEUTRAL -> Icon(Icons.Filled.Info, null)
                 }
+            }
+            Column(
+                Modifier.padding(start = 12.dp).weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                content()
             }
         }
     }
 }
 
-fun localizedDebugMessage(message: String, language: String): String {
-    if (language == "zh") {
-        return when {
-            message == "Журнал очищен" -> "日志已清空"
-            message == "Запуск проверки" || message == "Запуск проверки аккаунта" -> "开始检查账号"
-            message == "Запуск фоновой подачи заявки" -> "启动后台申请任务"
-            message == "Проверка HTTP прокси" -> "正在测试 HTTP 代理"
-            message == "Прокси подключён" -> "代理已连接"
-            message == "Фоновая задача отменена" -> "后台任务已取消"
-            message.startsWith("Ошибка прокси: ") -> "代理错误：${message.removePrefix("Ошибка прокси: ")}"
-            message.startsWith("Ошибка проверки: ") -> "检查错误：${message.removePrefix("Ошибка проверки: ")}"
-            message == "Xiaomi state request через HTTP proxy" -> "通过 HTTP 代理请求小米账号状态"
-            message == "Xiaomi state request через без прокси" -> "直连请求小米账号状态（无代理）"
-            message.startsWith("Смещение: ") -> message
-                .replace("Смещение", "提前量")
-                .replace("быстрая половина RTT / 2 + запас", "较快半数 RTT / 2 + 余量")
-                .replace("мс", "ms")
-            message.startsWith("Сервис: ") -> message
-                .replace("Сервис:", "服务：")
-                .replace("Проверяю состояние аккаунта…", "正在检查账号状态…")
-                .replace("Ожидаю окно подачи", "正在等待申请窗口")
-                .replace("Прогреваю соединение…", "正在预热连接…")
-                .replace("Отправляю заявку…", "正在提交申请…")
-                .replace("Сетевая попытка", "网络重试")
-                .replace("ошибка выполнения", "执行错误")
-                .replace("Остановлено пользователем", "用户已停止")
-                .replace("Остановлено", "已停止")
-            else -> message
+/** Рядок із перемикачем: натискається весь, а не лише перемикач. */
+@Composable
+fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    supporting: String? = null,
+    enabled: Boolean = true,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (supporting != null) BodyText(supporting)
+        }
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/** Рядок стану з дією: дозвіл надано або його ще треба надати. */
+@Composable
+fun ActionRow(title: String, status: String, done: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                status,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (done) MaterialTheme.statusColors.success else MaterialTheme.colorScheme.primary,
+            )
+        }
+        Icon(
+            if (done) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+            null,
+            tint = if (done) MaterialTheme.statusColors.success else MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = value == selected,
+                onClick = { onSelect(value) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                icon = {},
+            ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
-    if (language != "en") return message
-    return when {
-        message == "Журнал очищен" -> "Log cleared"
-        message == "Запуск проверки аккаунта" -> "Account check started"
-        message == "Запуск фоновой подачи заявки" -> "Background application started"
-        message == "Проверка HTTP прокси" -> "HTTP proxy check started"
-        message == "Прокси подключён" -> "Proxy connected"
-        message == "Фоновая задача отменена" -> "Background task cancelled"
-        message.startsWith("Ошибка прокси: ") -> "Proxy error: ${message.removePrefix("Ошибка прокси: ")}"
-        message.startsWith("Ошибка проверки: ") -> "Check error: ${message.removePrefix("Ошибка проверки: ")}"
-        message == "Xiaomi state request через HTTP proxy" -> "Xiaomi state request through HTTP proxy"
-        message == "Xiaomi state request через без прокси" -> "Xiaomi state request without proxy"
-        message.startsWith("Смещение: ") -> message
-            .replace("Смещение", "Advance")
-            .replace("быстрая половина RTT / 2 + запас", "fastest half RTT / 2 + margin")
-        message.startsWith("Проверка завершена: ") -> message
-            .replace("Проверка завершена", "Check complete")
-            .replace("смещение", "advance")
-            .replace("код", "code")
-        message.startsWith("Сервис: ") -> message
-            .replace("Проверяю состояние аккаунта…", "Checking account state…")
-            .replace("Ожидаю окно подачи", "Waiting for application window")
-            .replace("Прогреваю соединение…", "Warming up connection…")
-            .replace("Отправляю заявку…", "Submitting application…")
-            .replace("Сетевая попытка", "Network attempt")
-            .replace("ошибка выполнения", "execution error")
-            .replace("Остановлено пользователем", "Stopped by user")
-            .replace("Остановлено", "Stopped")
-        else -> message
+}
+
+/** Головна кнопка з індикатором роботи. */
+@Composable
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+) {
+    Button(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled && !loading) {
+        if (loading) {
+            CircularProgressIndicator(
+                Modifier.padding(end = 8.dp).size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp,
+            )
+        }
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/**
+ * Поля проксі. Текст тримається локально: якщо прив’язати поле до сховища, яке
+ * відповідає із затримкою, під час швидкого введення губляться символи.
+ */
+@Composable
+fun ProxyFields(
+    saved: ProxySettings,
+    onChange: (ProxySettings) -> Unit,
+    action: @Composable (ProxySettings) -> Unit,
+) {
+    var draft by remember { mutableStateOf<ProxySettings?>(null) }
+    val proxy = draft ?: saved
+    fun edit(value: ProxySettings) {
+        draft = value
+        onChange(value)
+    }
+    ChoiceRow(
+        listOf(ProxyType.NONE to tr("Вимкнено", "Off", "关闭"), ProxyType.HTTP to "HTTP"),
+        proxy.type,
+    ) { edit(proxy.copy(type = it)) }
+    if (proxy.type == ProxyType.HTTP) {
+        ProxyField(tr("IP або хост", "IP or host", "IP 或主机"), proxy.host, KeyboardType.Uri) { edit(proxy.copy(host = it.trim())) }
+        ProxyField(tr("Порт", "Port", "端口"), proxy.port.takeIf { it > 0 }?.toString().orEmpty(), KeyboardType.Number) { text ->
+            edit(proxy.copy(port = text.filter(Char::isDigit).take(5).toIntOrNull() ?: 0))
+        }
+        ProxyField(tr("Логін (необов’язково)", "Username (optional)", "用户名（可选）"), proxy.username) { edit(proxy.copy(username = it)) }
+        ProxyField(
+            tr("Пароль (необов’язково)", "Password (optional)", "密码（可选）"),
+            proxy.password, KeyboardType.Password, ImeAction.Done,
+        ) { edit(proxy.copy(password = it)) }
+        action(proxy)
+    }
+}
+
+@Composable
+private fun ProxyField(
+    label: String,
+    value: String,
+    type: KeyboardType = KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Next,
+    onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = if (type == KeyboardType.Password) {
+            PasswordVisualTransformation()
+        } else {
+            VisualTransformation.None
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = imeAction),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** Нумеровані кроки інструкції. */
+@Composable
+fun Steps(steps: List<String>) {
+    steps.forEachIndexed { index, step ->
+        Row {
+            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    Text("${index + 1}", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            BodyText(step, Modifier.padding(start = 12.dp).weight(1f))
+        }
+    }
+}
+
+/** Прокручуваний текст діалогу. */
+@Composable
+internal fun DialogBody(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(
+        modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
 }

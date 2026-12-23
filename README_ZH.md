@@ -5,8 +5,8 @@
 **用于申请小米 Bootloader 解锁资格并直接通过手机完成解锁的工具。**
 
 [![English](https://img.shields.io/badge/README-English-ff6900)](README.md)
-[![Русский](https://img.shields.io/badge/README-%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-ff6900)](README_RU.md)
-[![版本](https://img.shields.io/badge/%E7%89%88%E6%9C%AC-1.5-ff6900)](https://github.com/Matvel007/MiUnlockApp/releases)
+[![Українська](https://img.shields.io/badge/README-%D0%A3%D0%BA%D1%80%D0%B0%D1%97%D0%BD%D1%81%D1%8C%D0%BA%D0%B0-ff6900)](README_UK.md)
+[![版本](https://img.shields.io/badge/%E7%89%88%E6%9C%AC-GitHub-ff6900)](https://github.com/CraftRom/MiUnlockApp/releases)
 
 </div>
 
@@ -18,10 +18,10 @@
 ## 界面截图
 
 <div align="center">
-  <img src="Screenshots/模式选择.png" width="160" alt="模式选择">
-  <img src="Screenshots/解锁%20Bootloader.png" width="160" alt="解锁 Bootloader">
-  <img src="Screenshots/申请模式.jpg" width="160" alt="申请模式">
-  <img src="Screenshots/设置界面.jpg" width="160" alt="设置界面">
+  <img src="Screenshots/zh-home.png" width="180" alt="主页">
+  <img src="Screenshots/zh-apply.png" width="180" alt="申请">
+  <img src="Screenshots/zh-unlock.png" width="180" alt="解锁">
+  <img src="Screenshots/zh-settings.png" width="180" alt="设置">
 </div>
 
 ## 功能特点
@@ -42,11 +42,16 @@
 - 检查当前账号是否满足提交解锁申请的条件。
 - 在检查时测量小米 API 响应延迟，并自动计算推荐的发送提前量。
 - 后台等待目标时间窗口并准时自动提交申请。
+- 每天自动重试，直到小米授予资格（可关闭）。
+- 若因服务器故障、网络中断或会话过期而未受理申请，会检查账号状态并在当晚重新提交（次数有限）。
+- 若手机在北京时间零点后十分钟内才唤醒应用，会立即提交申请，而不是再等一天。
+- 等待下一轮名额期间，界面仍会显示小米最近一次答复及说明。
+- 名额倒计时旁同时显示本地时间与北京时间。
 - 可选通过 HTTP 代理发送小米账号登录、状态检查及解锁申请请求。
 - 支持后台与息屏状态下持续运行。
 - 通知栏实时显示当前状态并提供停止按钮。
 - 详细记录每一步操作，支持“复制完整日志”——遇到问题时一键即可复制完整诊断日志。
-- 在任意模式的设置中均可一键切换俄语、英语和简体中文（中文为机器翻译）。
+- 在任意模式的设置中均可一键切换乌克兰语、英语和简体中文（中文为机器翻译）。
 - 账号会话数据仅保存在本地设备中。
 - 支持 64 位（arm64-v8a）和 32 位（armeabi-v7a）ARM 设备，以及 x86_64 设备（Chromebook、模拟器等）。
 
@@ -121,16 +126,7 @@
 - 如配置了代理，代理地址与凭据仅保存在本地设备中，用于将小米 API 请求通过所选代理转发。
 - 未配置代理时，账号相关请求仅直接发送至小米官方服务器。代理服务商可能看到连接元数据，因此请仅使用您信任的代理。
 
-## 社区交流
-
-问题反馈、测试版与讨论请前往 [4PDA 论坛专帖](https://4pda.to/forum/index.php?showtopic=1124335)。应用顶部栏设有 4PDA 按钮，点击即可直接打开。
-
 ## 开源许可
 
 本项目基于 [MIT 许可证](LICENSE) 开源发布。
 
-<div align="center">
-
-使用 ChatGPT 5.6 Terra 与 DeepSeek-V4.1 Flash 为 Android 打造 ❤️
-
-</div>

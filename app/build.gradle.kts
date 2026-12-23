@@ -7,12 +7,28 @@ plugins {
 
 import java.util.Properties
 
-val appVersionName = "1.5"
+// CI передаёт версию из тега; локально — запасные значения.
+val appVersionCode = providers.gradleProperty("ciVersionCode").orNull?.toIntOrNull() ?: 77
+val appVersionName = providers.gradleProperty("ciVersionName").orNull ?: "1.6.0-dev"
 
+// Подпись: сначала переменные окружения (секреты CI), затем key/release.properties.
 val releaseProperties = Properties()
 val releasePropertiesFile = rootProject.file("key/release.properties")
 if (releasePropertiesFile.exists()) {
     releasePropertiesFile.inputStream().use(releaseProperties::load)
+}
+
+fun releaseSecret(envName: String, propertyName: String): String? =
+    (System.getenv(envName) ?: releaseProperties.getProperty(propertyName))?.trim()?.takeIf { it.isNotEmpty() }
+
+val releaseStoreFile = releaseSecret("RELEASE_STORE_FILE", "storeFile")?.let(rootProject::file)
+val releaseStorePassword = releaseSecret("RELEASE_STORE_PASSWORD", "storePassword")
+val releaseKeyAlias = releaseSecret("RELEASE_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = releaseSecret("RELEASE_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning = releaseStoreFile?.exists() == true &&
+    releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
+if (!hasReleaseSigning) {
+    logger.warn("MiUnlockApp: release keystore is not configured — release builds use the DEBUG key.")
 }
 
 android {
@@ -29,9 +45,11 @@ android {
         applicationId = "com.miunlock.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 76
+        versionCode = appVersionCode
         versionName = appVersionName
         vectorDrawables { useSupportLibrary = true }
+        // Лише мови застосунку: бібліотеки AndroidX приносять ще кілька десятків.
+        resourceConfigurations += listOf("en", "uk", "zh", "zh-rCN")
         // ARM для телефонов и x86_64 для Chromebook (ARCVM). Переопределить
         // список можно через -PabiFilters=arm64-v8a
         val abis = (project.findProperty("abiFilters") as String?)
@@ -41,21 +59,21 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            if (releasePropertiesFile.exists()) {
-                storeFile = rootProject.file(releaseProperties.getProperty("storeFile"))
-                storePassword = releaseProperties.getProperty("storePassword")
-                keyAlias = releaseProperties.getProperty("keyAlias")
-                keyPassword = releaseProperties.getProperty("keyPassword")
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Конфиг подписи подключаем только если он реально есть: иначе
-            // release-сборка падала бы на пустом storeFile.
-            if (releasePropertiesFile.exists()) signingConfig = signingConfigs.getByName("release")
+            // Неподписанный APK не устанавливается, поэтому без ключа берём debug.
+            // Публикацию такой сборки останавливает проверка подписи в CI.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -70,6 +88,16 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // Тести екранів малюють їх у build/screens — видно без телефона.
+                it.systemProperty("roborazzi.test.record", "true")
+                it.maxHeapSize = "2g"
+            }
+        }
     }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
@@ -92,6 +120,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
@@ -99,8 +128,14 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:${libs.versions.okhttp.get()}")
 }
 
 chaquopy {

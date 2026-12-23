@@ -1,0 +1,204 @@
+name: Release
+
+# Triggered by pushing a semantic tag, e.g.:
+#   git tag v1.6.0 && git push origin v1.6.0
+# Can also be run manually against an EXISTING tag via workflow_dispatch.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (e.g. v1.6.0)"
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  # The first release starts its changelog here instead of listing the whole history.
+  CHANGELOG_BASE: 2a28d2b9b0d90a94a95acb3b911f25fdb07eceda
+  LC_ALL: C.UTF-8 # test class names contain Cyrillic
+
+jobs:
+  build:
+    name: Build release APK
+    runs-on: ubuntu-latest
+
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      release_name: ${{ steps.meta.outputs.release_name }}
+      apk_name: ${{ steps.meta.outputs.apk_name }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+
+    steps:
+      - name: Validate tag format
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tag '$RELEASE_TAG' does not match vMAJOR.MINOR.PATCH (e.g. v1.6.0, v1.2.0-rc.1)"
+            exit 1
+          fi
+
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0 # full history + tags: required by git-cliff
+
+      - name: Prepare release metadata
+        id: meta
+        shell: bash
+        run: |
+          TAG="$RELEASE_TAG"
+          BUILD="${{ github.run_number }}"
+
+          # In-app version: tag + build number -> "v1.6.0-build10"
+          VERSION_NAME="${TAG}-build${BUILD}"
+
+          # versionCode derived from the tag so it is monotonic across releases and
+          # never regresses when the workflow file (and thus run_number) is renamed:
+          #   v1.6.0 + build 10 -> 1*1000000 + 6*10000 + 0*100 + 10 = 1060010
+          BASE="${TAG#v}"; BASE="${BASE%%-*}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
+          VERSION_CODE=$(( 10#$MAJOR * 1000000 + 10#$MINOR * 10000 + 10#$PATCH * 100 + BUILD % 100 ))
+
+          # Tags with a suffix (v1.2.0-rc.1, v1.2.0-beta) publish as prereleases.
+          if [[ "$TAG" == *-* ]]; then PRERELEASE=true; else PRERELEASE=false; fi
+
+          {
+            echo "version_name=$VERSION_NAME"
+            echo "version_code=$VERSION_CODE"
+            echo "release_name=MiUnlockApp $VERSION_NAME"
+            echo "apk_name=MiUnlockApp-$VERSION_NAME.apk"
+            echo "prerelease=$PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Chaquopy compiles the bundled Python 3.11 code with a matching interpreter.
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Decode release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::RELEASE_KEYSTORE_BASE64 is not set — refusing to publish a debug-signed release."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "Keystore decoded: $(stat -c%s "$RUNNER_TEMP/release.jks") bytes"
+
+      - name: Run regression unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Build release APK
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease \
+            -PciVersionCode=${{ steps.meta.outputs.version_code }} \
+            -PciVersionName=${{ steps.meta.outputs.version_name }}
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          mkdir -p dist
+          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" -print -quit)
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::Release APK not found"
+            exit 1
+          fi
+          cp "$APK_FILE" "dist/${{ steps.meta.outputs.apk_name }}"
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in $ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          CERTS=$("$APKSIGNER" verify --print-certs "dist/${{ steps.meta.outputs.apk_name }}")
+          echo "$CERTS"
+          if echo "$CERTS" | grep -q "CN=Android Debug"; then
+            echo "::error::APK is signed with the debug key — not publishable."
+            exit 1
+          fi
+
+      - name: Select changelog range
+        id: range
+        shell: bash
+        run: |
+          # Prereleases are skipped so a stable release lists everything since the
+          # previous stable one, matching ignore_tags in cliff.toml.
+          PREVIOUS=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$RELEASE_TAG^" 2>/dev/null || true)
+          echo "value=${PREVIOUS:-$CHANGELOG_BASE}..$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Generate changelog
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --tag ${{ env.RELEASE_TAG }} --strip header --output CHANGELOG.md ${{ steps.range.outputs.value }}
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ env.RELEASE_TAG }}
+          path: |
+            dist/${{ steps.meta.outputs.apk_name }}
+            CHANGELOG.md
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    runs-on: ubuntu-latest
+    needs: build
+    # Forks of this repository must not publish releases by accident.
+    if: github.repository == 'CraftRom/MiUnlockApp'
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-${{ env.RELEASE_TAG }}
+
+      - name: Publish release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ needs.build.outputs.release_name }}
+          body_path: CHANGELOG.md
+          prerelease: ${{ needs.build.outputs.prerelease }}
+          make_latest: ${{ needs.build.outputs.prerelease == 'true' && 'false' || 'true' }}
+          files: dist/${{ needs.build.outputs.apk_name }}
+          token: ${{ github.token }}

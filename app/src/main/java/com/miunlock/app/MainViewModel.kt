@@ -3,12 +3,13 @@ package com.miunlock.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.Credentials
-import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.data.AuthDump
 import com.miunlock.app.data.DebugLog
+import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.unlock.AccountStatus
 import com.miunlock.app.unlock.StatusCheck
 import com.miunlock.app.unlock.UnlockApi
@@ -37,6 +38,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // а без сессии в нём нечего разбирать.
             refreshAuthDump()
         }
+        viewModelScope.launch { resumeInterrupted() }
+    }
+
+    /** Прошивка вбила процес під час очікування: продовжуємо, щойно застосунок відкрили. */
+    private suspend fun resumeInterrupted() {
+        if (UnlockService.snapshot.value.phase.isRunning || !app.container.settingsStore.isArmed()) return
+        runCatching { UnlockService.wake(app) }
+            .onFailure { DebugLog.error(LogTag.APP, "очікування не відновлено: ${it.message}") }
     }
 
     /** Обновляет блок сессии в журнале: по нему запрос повторяется вне телефона. */
@@ -80,12 +89,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (intent) {
             is AppIntent.SetToken -> drafts.value = drafts.value.copy(token = intent.value)
             is AppIntent.SetDeviceId -> drafts.value = drafts.value.copy(deviceId = intent.value)
-            is AppIntent.SetDelay -> updateSettings { copy(delayMs = intent.value.coerceIn(0, 10_000)) }
-            is AppIntent.SetProxyType -> updateSettings { copy(proxyType = intent.value) }.also { proxyStatus.value = "Прокси не проверен" }
-            is AppIntent.SetProxyHost -> updateProxy { copy(host = intent.value) }
-            is AppIntent.SetProxyPort -> updateProxy { copy(port = intent.value.toIntOrNull() ?: 0) }
-            is AppIntent.SetProxyUsername -> updateProxy { copy(username = intent.value) }
-            is AppIntent.SetProxyPassword -> updateProxy { copy(password = intent.value) }
+            is AppIntent.SetDelay -> updateSettings { copy(delayMs = intent.value, autoDelay = false) }
+            AppIntent.EnableAutoDelay -> updateSettings { copy(autoDelay = true) }
+            is AppIntent.SetRepeatDaily -> updateSettings { copy(repeatDaily = intent.value) }
+            is AppIntent.SetProxy -> {
+                // Адресу зберігаємо й для вимкненого проксі, щоб не вводити її знову.
+                updateSettings { copy(proxyType = intent.value.type, httpProxy = intent.value.copy(type = ProxyType.HTTP)) }
+                proxyStatus.value = "Проксі не перевірено"
+            }
             is AppIntent.SetAutoResume -> updateSettings { copy(autoResume = intent.value) }
             is AppIntent.SetVibration -> updateSettings { copy(vibration = intent.value) }
             is AppIntent.SetHideRetryLaterHint -> updateSettings { copy(hideRetryLaterHint = intent.value) }
@@ -94,6 +105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AppIntent.Save -> saveCredentials()
             AppIntent.Start -> start()
             AppIntent.Stop -> UnlockService.stop(getApplication())
+            AppIntent.AnswerExplained -> viewModelScope.launch { app.container.settingsStore.markAnswerExplained() }
             AppIntent.CheckNow -> checkNow()
             AppIntent.CheckProxy -> checkProxy()
             AppIntent.DismissMessage -> snackbar.value = null
@@ -102,25 +114,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun saveCredentials() = viewModelScope.launch {
         val current = state.value
-        val updated = current.settings.copy(
-            credentials = current.settings.credentials.copy(
-                serviceToken = current.draftToken.trim(),
-                deviceId = current.draftDeviceId.trim(),
+        app.container.settingsStore.update {
+            copy(
+                credentials = credentials.copy(
+                    serviceToken = current.draftToken.trim(),
+                    deviceId = current.draftDeviceId.trim(),
+                ),
             )
-        )
-        app.container.settingsStore.save(updated)
+        }
         drafts.value = DraftState()
-        snackbar.value = "Данные сохранены локально"
+        snackbar.value = "Дані збережено локально"
     }
 
     private fun start() = viewModelScope.launch {
         saveDraftSilently()
         if (!state.value.settings.credentials.isValid &&
             (state.value.draftToken.isBlank() || state.value.draftDeviceId.isBlank())) {
-            snackbar.value = "Сначала укажите serviceToken и deviceId"
+            snackbar.value = "Спочатку вкажіть serviceToken і deviceId"
             return@launch
         }
-        DebugLog.add("Запуск фоновой подачи заявки")
+        DebugLog.add("Запуск фонового подання заявки")
         UnlockService.start(getApplication())
     }
 
@@ -132,23 +145,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun checkNow() = viewModelScope.launch {
         busy.value = true
-        DebugLog.add("Запуск проверки")
+        DebugLog.add("Запуск перевірки")
         saveDraftSilently()
         val savedSettings = app.container.settingsStore.current()
         val credentials = savedSettings.credentials.takeIf { it.isValid }
             ?: Credentials(state.value.draftToken, state.value.draftDeviceId)
         if (!credentials.isValid) {
-            snackbar.value = "Сначала укажите данные аккаунта"
+            snackbar.value = "Спочатку вкажіть дані акаунта"
             busy.value = false
             return@launch
         }
         try {
             DebugLog.setAuthDump(AuthDump.forApply(credentials, savedSettings.proxy))
-            val check = app.container.api.measureState(credentials, savedSettings.proxy)
-            app.container.settingsStore.save(savedSettings.copy(delayMs = check.recommendedDelayMs))
-            if (savedSettings.proxy.isEnabled) proxyStatus.value = "Прокси подключён"
+            var check = app.container.api.measureState(credentials, savedSettings.proxy)
+            // Сесію часто можна продовжити без пароля — тоді новий вхід не потрібен.
+            if (check.state.message == XiaomiApi.NEEDS_LOGIN && app.container.communitySession.renew()) {
+                check = app.container.api.measureState(app.container.settingsStore.current().credentials, savedSettings.proxy)
+            }
+            app.container.settingsStore.update { copy(delayMs = check.recommendedDelayMs, autoDelay = true) }
+            if (savedSettings.proxy.isEnabled) proxyStatus.value = "Проксі підключено"
             DebugLog.add("RTT: ${check.samplesMs.joinToString(", ")} мс")
-            DebugLog.add("Смещение: ${check.recommendedDelayMs} мс (быстрая половина RTT / 2 + запас)")
+            DebugLog.add("Випередження: ${check.recommendedDelayMs} мс (RTT / 2 мінус запас на прихід після півночі)")
 
             // Часы знает только unlock-сервер и только по токену устройства.
             // Нет токена — не гадаем, показываем одно смещение.
@@ -158,7 +175,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val session = app.container.sessionRefresher.refresh(stored)
                 if (saved.uid.isNotBlank() && session.userId.isNotBlank() && saved.uid != session.userId) {
                     // Токен читали под другим аккаунтом: ответ был бы про чужой.
-                    DebugLog.add("токен от uid ${saved.uid}, сессия ${session.userId} — часы не спрашиваю")
+                    DebugLog.add("токен від uid ${saved.uid}, сесія ${session.userId} — години не запитую")
                     null
                 } else {
                     val outcome = StatusCheck(UnlockApi(app.container.unlockStore.proxy())).byToken(session, saved)
@@ -170,20 +187,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } else {
-                DebugLog.add("токена телефона нет — остаток ожидания не спрашиваю")
+                DebugLog.add("токена телефона немає — залишок очікування не запитую")
                 null
             }
             snackbar.value = when {
-                status == null -> "Смещение: ${check.recommendedDelayMs} мс"
-                status.waitHours != null -> "Осталось ${status.waitHours} ч · смещение ${check.recommendedDelayMs} мс"
-                status.granted -> "Разрешение есть · смещение ${check.recommendedDelayMs} мс"
-                else -> "Смещение: ${check.recommendedDelayMs} мс"
+                status == null -> "${check.state.message}. Випередження: ${check.recommendedDelayMs} мс"
+                status.waitHours != null -> "Залишилося ${status.waitHours} год · випередження ${check.recommendedDelayMs} мс"
+                status.granted -> "Дозвіл є · випередження ${check.recommendedDelayMs} мс"
+                // Токен телефона дозволу не підтвердив — говоримо, що каже Mi Community.
+                else -> "${check.state.message}. Випередження: ${check.recommendedDelayMs} мс"
             }
             hasDeviceToken.value = app.container.unlockStore.deviceToken() != null
         } catch (error: Exception) {
-            if (state.value.settings.proxy.isEnabled) proxyStatus.value = "Прокси недоступен"
-            DebugLog.error(LogTag.API, "Ошибка проверки: ${errorSummary(error)}")
-            snackbar.value = "Ошибка проверки: ${proxyError(error)}"
+            if (state.value.settings.proxy.isEnabled) proxyStatus.value = "Проксі недоступний"
+            DebugLog.error(LogTag.API, "Помилка перевірки: ${errorSummary(error)}")
+            snackbar.value = "Помилка перевірки: ${proxyError(error)}"
         } finally {
             busy.value = false
         }
@@ -192,15 +210,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun checkProxy() = viewModelScope.launch {
         val proxy = state.value.settings.proxy
         busy.value = true
-        DebugLog.add("Проверка ${proxy.type.name} прокси")
+        DebugLog.add("Перевірка ${proxy.type.name} проксі")
         try {
             app.container.api.checkProxy(proxy)
-            proxyStatus.value = "Прокси подключён"
-            DebugLog.add("Прокси подключён")
+            proxyStatus.value = "Проксі підключено"
+            DebugLog.add("Проксі підключено")
         } catch (error: Exception) {
-            proxyStatus.value = "Прокси недоступен"
-            DebugLog.error(LogTag.API, "Ошибка прокси: ${errorSummary(error)}")
-            snackbar.value = "Ошибка прокси: ${proxyError(error)}"
+            proxyStatus.value = "Проксі недоступний"
+            DebugLog.error(LogTag.API, "Помилка проксі: ${errorSummary(error)}")
+            snackbar.value = "Помилка проксі: ${proxyError(error)}"
         } finally {
             busy.value = false
         }
@@ -210,11 +228,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val s = state.value
         if (s.draftToken != s.settings.credentials.serviceToken ||
             s.draftDeviceId != s.settings.credentials.deviceId) {
-            app.container.settingsStore.save(
-                s.settings.copy(credentials = s.settings.credentials.copy(
-                    serviceToken = s.draftToken.trim(), deviceId = s.draftDeviceId.trim()
-                ))
-            )
+            app.container.settingsStore.update {
+                copy(
+                    credentials = credentials.copy(
+                        serviceToken = s.draftToken.trim(),
+                        deviceId = s.draftDeviceId.trim(),
+                    ),
+                )
+            }
             drafts.value = DraftState()
         }
     }
@@ -222,25 +243,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateSettings(transform: com.miunlock.app.domain.UserSettings.() -> com.miunlock.app.domain.UserSettings) {
         // База — из хранилища, а не из state: до первой эмиссии там дефолты,
         // и сохранение затёрло бы токен и deviceId.
-        viewModelScope.launch {
-            val current = app.container.settingsStore.current()
-            app.container.settingsStore.save(current.transform())
-        }
+        viewModelScope.launch { app.container.settingsStore.update(transform) }
     }
 
-    private fun updateProxy(transform: com.miunlock.app.domain.ProxySettings.() -> com.miunlock.app.domain.ProxySettings) {
-        proxyStatus.value = "Прокси не проверен"
-        updateSettings {
-            when (proxyType) {
-                com.miunlock.app.domain.ProxyType.HTTP -> copy(httpProxy = httpProxy.transform())
-                com.miunlock.app.domain.ProxyType.NONE -> this
-            }
-        }
-    }
+    private fun proxyError(error: Exception): String = error.message ?: "невідома"
 
-    private fun proxyError(error: Exception): String = error.message ?: "неизвестная"
-
-    private fun errorSummary(error: Exception): String = error::class.simpleName ?: "неизвестная ошибка"
+    private fun errorSummary(error: Exception): String = error::class.simpleName ?: "невідома помилка"
 
     private data class DraftState(val token: String? = null, val deviceId: String? = null)
 }

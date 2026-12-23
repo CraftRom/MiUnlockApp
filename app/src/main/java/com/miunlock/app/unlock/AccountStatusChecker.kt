@@ -31,6 +31,8 @@ data class AccountStatus(
     val message: String = "",
     /** Проверка не удалась: сеть, сессия, сервер. Это не «нет разрешения». */
     val failed: Boolean = false,
+    /** Сесія Mi Community скінчилася: без нового входу заявка не пройде. */
+    val needsLogin: Boolean = false,
 )
 
 /**
@@ -72,10 +74,10 @@ class AccountStatusChecker(
         } else {
             DebugLog.add(
                 LogLevel.INFO, LogTag.API,
-                "проверка по токену пропущена: " +
+                "перевірку за токеном пропущено: " +
                     when {
-                        session == null || !session.isValid -> "нет сессии разблокировки"
-                        else -> "телефон ещё не подключали"
+                        session == null || !session.isValid -> "немає сесії розблокування"
+                        else -> "телефон ще не підключали"
                     },
             )
         }
@@ -102,7 +104,7 @@ class AccountStatusChecker(
                 AccountStatus(
                     granted = true,
                     source = "token",
-                    message = "🎉 РАЗРЕШЕНИЕ ЕСТЬ — можно разблокировать",
+                    message = "🎉 ДОЗВІЛ Є — можна розблокувати",
                 ),
             )
             is UnlockOutcome.Failure -> when {
@@ -112,7 +114,7 @@ class AccountStatusChecker(
                         granted = true,
                         waitHours = outcome.waitHours,
                         source = "token",
-                        message = "⏳ Разрешение есть, осталось ${outcome.waitHours} ч",
+                        message = "⏳ Дозвіл є, залишилося ${outcome.waitHours} год",
                     ),
                 )
                 // «Не привязано» / «не тот дата-центр» не отменяют одобрения:
@@ -122,14 +124,14 @@ class AccountStatusChecker(
                 outcome.code == null -> {
                     DebugLog.add(
                         LogLevel.INFO, LogTag.API,
-                        "проверка по токену без ответа сервера: ${outcome.message}",
+                        "перевірка за токеном без відповіді сервера: ${outcome.message}",
                     )
                     TokenAttempt(null, transportFailed = true)
                 }
                 else -> {
                     DebugLog.add(
                         LogLevel.INFO, LogTag.API,
-                        "проверка по токену без итога: ${outcome.code} ${outcome.message}",
+                        "перевірка за токеном без підсумку: ${outcome.code} ${outcome.message}",
                     )
                     TokenAttempt(null)
                 }
@@ -148,11 +150,11 @@ class AccountStatusChecker(
         // разрешения», а отсутствие источника: так и говорим.
         if (!credentials.isValid) {
             return AccountStatus(
-                source = "нет",
+                source = "немає",
                 message = if (transportFailed) {
-                    "Нет связи с сервером Xiaomi — проверьте интернет и повторите"
+                    "Немає зв’язку із сервером Xiaomi — перевірте інтернет і повторіть"
                 } else {
-                    "Статус неизвестен: укажите данные аккаунта или подключите телефон один раз"
+                    "Статус невідомий: вкажіть дані акаунта або підключіть телефон один раз"
                 },
                 failed = true,
             )
@@ -164,28 +166,29 @@ class AccountStatusChecker(
                 deadline = state.deadline,
                 source = "bbs",
                 message = if (state.deadline.isNotBlank()) {
-                    "🎉 РАЗРЕШЕНИЕ ЕСТЬ! Доступ выдан до ${state.deadline}"
+                    "🎉 ДОЗВІЛ Є! Доступ видано до ${state.deadline}"
                 } else {
-                    "🎉 РАЗРЕШЕНИЕ ЕСТЬ — можно разблокировать"
+                    "🎉 ДОЗВІЛ Є — можна розблокувати"
                 },
             )
             2 -> AccountStatus(
                 canApply = true,
                 source = "bbs",
-                message = "📋 Заявка не подана — можно подавать",
+                message = "📋 Заявку не подано — можна подавати",
             )
             3 -> AccountStatus(
                 source = "bbs",
-                message = "⛔ Ошибка аккаунта. Повторите после ${state.deadline}",
+                message = "⛔ Помилка акаунта. Повторіть після ${state.deadline}",
             )
             4 -> AccountStatus(
                 source = "bbs",
-                message = "⛔ Аккаунт создан менее 30 дней назад",
+                message = "⛔ Акаунт створено менше 30 днів тому",
             )
             else -> AccountStatus(
                 source = "bbs",
                 message = state.message,
                 failed = true,
+                needsLogin = state.message == XiaomiApi.NEEDS_LOGIN,
             )
         }
     }

@@ -17,10 +17,13 @@ local.properties
 # Служебные заметки проекта — только локально, наружу не выкладываем.
 *.md
 !README.md
-!README_RU.md
+!README_UK.md
 !README_ZH.md
 CHANGELOG.md
 PROJECT_REPORT.md
 UNLOCK.md
 AGENTS.md
 STATE.md
+
+.kotlin/
+/dist/

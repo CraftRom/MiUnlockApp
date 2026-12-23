@@ -25,7 +25,27 @@ BROWSER_UA = (
     "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 )
 
-session = requests.Session()
+# (соединение, чтение), секунды. У requests по умолчанию ожидание бесконечное:
+# зависшая сеть останавливала подачу заявки ещё до полуночи.
+TIMEOUT = (10, 20)
+
+
+class _Session(requests.Session):
+    def request(self, *args, **kwargs):
+        if kwargs.get("timeout") is None:
+            kwargs["timeout"] = TIMEOUT
+        return super().request(*args, **kwargs)
+
+
+def _new_client():
+    """Отдельная сессия с теми же заголовками и тем же прокси, но без cookies."""
+    client = _Session()
+    client.headers.update(session.headers)
+    client.proxies.update(session.proxies)
+    return client
+
+
+session = _Session()
 session.headers.update({
     "User-Agent": "offici5l/migate",
     "Content-Type": "application/x-www-form-urlencoded",
@@ -34,7 +54,7 @@ session.headers.update({
 })
 auth_data = None
 verification_context = None
-language = "ru"
+language = "uk"
 
 
 def _json(response):
@@ -47,17 +67,17 @@ def _reply(data):
     return json.dumps(data, ensure_ascii=False)
 
 
-def _message(ru, en, zh=None):
+def _message(uk, en, zh=None):
     if language == "en":
         return en
     if language == "zh":
         return zh if zh is not None else en
-    return ru
+    return uk
 
 
 def set_language(value):
     global language
-    language = value if value in ("en", "zh") else "ru"
+    language = value if value in ("en", "zh") else "uk"
     return _reply({"ok": True})
 
 
@@ -78,7 +98,7 @@ def _finish_auth(response, sid):
     code = result.get("code", -1)
     if code == 70016:
         return {"ok": False, "error": _message(
-            "Неверный Xiaomi ID, email, телефон или пароль",
+            "Неправильний Xiaomi ID, email, телефон або пароль",
             "Incorrect Xiaomi ID, email, phone or password",
             "小米 ID、邮箱、手机号或密码错误",
         )}
@@ -87,7 +107,7 @@ def _finish_auth(response, sid):
         context = parse_qs(urlparse(notification).query).get("context", [None])[0]
         if not context:
             return {"ok": False, "error": _message(
-                "Xiaomi не передал контекст подтверждения",
+                "Xiaomi не передала контекст підтвердження",
                 "Xiaomi did not provide a verification context",
                 "小米未返回验证上下文",
             )}
@@ -97,7 +117,7 @@ def _finish_auth(response, sid):
         return {"ok": True, "verification": methods}
     if code != 0:
         return {"ok": False, "error": result.get("desc", _message(
-            f"Ошибка Xiaomi ({code})",
+            f"Помилка Xiaomi ({code})",
             f"Xiaomi error ({code})",
             f"小米错误 ({code})",
         ))}
@@ -146,7 +166,7 @@ def quotas(*methods):
 def send_code(method):
     if not verification_context:
         return _reply({"ok": False, "error": _message(
-            "Сессия подтверждения истекла",
+            "Сесія підтвердження минула",
             "Verification session expired",
             "验证会话已过期",
         )})
@@ -159,7 +179,7 @@ def send_code(method):
         return _reply({
             "ok": False,
             "error": _message(
-                "Сервер не назвал остаток попыток. Попробуйте позже.",
+                "Сервер не назвав залишок спроб. Спробуйте пізніше.",
                 "The server did not report the remaining attempts. Try again later.",
                 "服务器未返回剩余尝试次数，请稍后重试。",
             ),
@@ -169,7 +189,7 @@ def send_code(method):
         return _reply({
             "ok": False,
             "error": _message(
-                "Лимит отправки кодов Xiaomi исчерпан",
+                "Ліміт надсилання кодів Xiaomi вичерпано",
                 "Xiaomi verification-code limit reached",
                 "小米验证码发送次数已达上限",
             ),
@@ -185,7 +205,7 @@ def send_code(method):
         return _reply({
             "ok": False,
             "error": _message(
-                f"Xiaomi просит подождать {wait} с перед новой отправкой",
+                f"Xiaomi просить зачекати {wait} с перед новим надсиланням",
                 f"Xiaomi asks to wait {wait}s before resending",
                 f"小米要求等待 {wait} 秒后再重新发送",
             ),
@@ -204,7 +224,7 @@ def send_code(method):
 def verify_code(method, code, sid):
     if not auth_data:
         return _reply({"ok": False, "error": _message(
-            "Сессия входа истекла",
+            "Сесія входу минула",
             "Sign-in session expired",
             "登录会话已过期",
         )})
@@ -212,7 +232,7 @@ def verify_code(method, code, sid):
     result = _json(session.post(endpoint, data={"ticket": code.strip(), "trust": "true", "_json": "true"}))
     if result.get("code") != 0:
         return _reply({"ok": False, "error": result.get("desc", _message(
-            "Неверный код",
+            "Неправильний код",
             "Incorrect code",
             "验证码错误",
         ))})
@@ -220,7 +240,7 @@ def verify_code(method, code, sid):
     follow_up = first.headers.get("Location")
     if not follow_up:
         return _reply({"ok": False, "error": _message(
-            "Xiaomi не передал redirect после кода",
+            "Xiaomi не передала redirect після коду",
             "Xiaomi did not provide a redirect after code verification",
             "验证码通过后小米未返回跳转地址",
         )})
@@ -240,8 +260,7 @@ def _service_login(cookies, sid):
     required = {key: cookies.get(key) for key in ("deviceId", "passToken", "userId")}
 
     def attempt(cookie_set, safe):
-        client = requests.Session()
-        client.headers.update(session.headers)
+        client = _new_client()
         # Без домена — так cookie уходит на любой хост Xiaomi. Проверенная
         # реализация делает именно так: домены после цепочки редиректов
         # могут не совпасть, и тогда сессия «не узнаётся».
@@ -286,7 +305,7 @@ def _sts_summary(results):
     parts = []
     for entry in results:
         if "error" in entry:
-            parts.append(f"{entry['variant']}: сбой сети")
+            parts.append(f"{entry['variant']}: збій мережі")
             continue
         detail = f"{entry['variant']}: {entry['status']}"
         if entry.get("wwwAuth"):
@@ -294,7 +313,7 @@ def _sts_summary(results):
         if entry.get("finalHost"):
             detail += f" → {entry['finalHost']}"
         parts.append(detail)
-    return "; ".join(parts) or "нет ответа"
+    return "; ".join(parts) or "немає відповіді"
 
 
 def _sts_obtain(location, nonce, ssecurity, cookies):
@@ -326,8 +345,7 @@ def _sts_obtain(location, nonce, ssecurity, cookies):
             if not all(jar.values()):
                 continue
             for mode, url in (("sign", f"{base}&clientSign={sign}"), ("plain", base)):
-                probe = requests.Session()
-                probe.headers.update(session.headers)
+                probe = _new_client()
                 for key, value in jar.items():
                     probe.cookies.set(key, value)
                 try:
@@ -374,7 +392,7 @@ def exchange(sid):
     cookies = session.cookies.get_dict()
     if not all(cookies.get(key) for key in ("deviceId", "passToken", "userId")):
         return _reply({"ok": False, "error": _message(
-            "Xiaomi не выдал passToken, userId или deviceId",
+            "Xiaomi не видала passToken, userId або deviceId",
             "Xiaomi did not provide passToken, userId or deviceId",
             "小米未返回 passToken、userId 或 deviceId",
         )})
@@ -398,7 +416,7 @@ def exchange(sid):
     }
     if not nonce or not ssecurity or not location:
         return _reply({"ok": False, "debug": exchange_debug, "error": _message(
-            f"Сервис {sid} не выдал данные входа (код {first.get('code') if first else '?'})",
+            f"Сервіс {sid} не видав дані входу (код {first.get('code') if first else '?'})",
             f"Service {sid} did not provide sign-in data (code {first.get('code') if first else '?'})",
             f"服务 {sid} 未返回登录数据（代码 {first.get('code') if first else '?'}）",
         )})
@@ -433,7 +451,7 @@ def exchange(sid):
     })
     if not service_cookies:
         return _reply({"ok": False, "debug": exchange_debug, "error": _message(
-            f"Сервис {sid} не выдал cookies: {_sts_summary(sts_results)}",
+            f"Сервіс {sid} не видав cookies: {_sts_summary(sts_results)}",
             f"Service {sid} did not return cookies: {_sts_summary(sts_results)}",
             f"服务 {sid} 未返回 Cookie：{_sts_summary(sts_results)}",
         )})
@@ -462,7 +480,7 @@ def refresh(sid, cookies_json):
     saved = json.loads(cookies_json)
     if not all(saved.get(k) for k in ("deviceId", "passToken", "userId")):
         return _reply({"ok": False, "error": _message(
-            "Нет сохранённой сессии",
+            "Немає збереженої сесії",
             "No saved session",
             "没有已保存的会话",
         )})
@@ -472,14 +490,14 @@ def refresh(sid, cookies_json):
     answer = answer or {}
     if client is None:
         return _reply({"ok": False, "attempts": attempts, "error": _message(
-            f"Сессия не обновляется (код {answer.get('code')})",
+            f"Сесія не оновлюється (код {answer.get('code')})",
             f"Session cannot be refreshed (code {answer.get('code')})",
             f"无法刷新会话（代码 {answer.get('code')}）",
         )})
     nonce, ssecurity, location = answer.get("nonce"), answer.get("ssecurity"), answer.get("location")
     if not nonce or not ssecurity or not location:
         return _reply({"ok": False, "attempts": attempts, "error": _message(
-            f"Сессия не обновляется (код {answer.get('code')})",
+            f"Сесія не оновлюється (код {answer.get('code')})",
             f"Session cannot be refreshed (code {answer.get('code')})",
             f"无法刷新会话（代码 {answer.get('code')}）",
         )})
@@ -493,7 +511,7 @@ def refresh(sid, cookies_json):
             "attempts": attempts,
             "sts": sts_results,
             "error": _message(
-                f"Сервис не выдал токен: {_sts_summary(sts_results)}",
+                f"Сервіс не видав токен: {_sts_summary(sts_results)}",
                 f"Service did not return a token: {_sts_summary(sts_results)}",
                 f"服务未返回令牌：{_sts_summary(sts_results)}",
             ),
@@ -525,7 +543,7 @@ def account_zone():
     """
     if not session.cookies.get_dict():
         return _reply({"ok": False, "error": _message(
-            "Нет сессии Xiaomi",
+            "Немає сесії Xiaomi",
             "No Xiaomi session",
             "没有小米会话",
         )})

@@ -76,11 +76,11 @@ class DebugLogTextTest {
         val text = DebugLog.buildLogText(
             header = emptyList(),
             events = listOf(
-                event(LogLevel.INFO, LogTag.APP, "первое"),
-                event(LogLevel.INFO, LogTag.APP, "второе"),
+                event(LogLevel.INFO, LogTag.APP, "перше"),
+                event(LogLevel.INFO, LogTag.APP, "друге"),
             ),
             zone = zone,
         )
-        assertTrue(text.indexOf("первое") < text.indexOf("второе"))
+        assertTrue(text.indexOf("перше") < text.indexOf("друге"))
     }
 }
