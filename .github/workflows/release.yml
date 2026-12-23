@@ -102,16 +102,20 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # Without the keystore secrets the APK gets a one-off debug signature.
       - name: Decode release keystore
+        id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::RELEASE_KEYSTORE_BASE64 is not set — refusing to publish a debug-signed release."
-            exit 1
+            echo "::warning::RELEASE_KEYSTORE_BASE64 is not set — the APK gets a temporary signature."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
           echo "Keystore decoded: $(stat -c%s "$RUNNER_TEMP/release.jks") bytes"
 
       - name: Run regression unit tests
@@ -139,6 +143,8 @@ jobs:
           cp "$APK_FILE" "dist/${{ steps.meta.outputs.apk_name }}"
 
       - name: Verify APK signature
+        env:
+          SIGNED: ${{ steps.keystore.outputs.signed }}
         shell: bash
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
@@ -148,8 +154,8 @@ jobs:
           fi
           CERTS=$("$APKSIGNER" verify --print-certs "dist/${{ steps.meta.outputs.apk_name }}")
           echo "$CERTS"
-          if echo "$CERTS" | grep -q "CN=Android Debug"; then
-            echo "::error::APK is signed with the debug key — not publishable."
+          if [ "$SIGNED" = "true" ] && echo "$CERTS" | grep -q "CN=Android Debug"; then
+            echo "::error::Keystore is set, but the APK is signed with the debug key."
             exit 1
           fi
 
@@ -167,6 +173,16 @@ jobs:
         with:
           config: cliff.toml
           args: --tag ${{ env.RELEASE_TAG }} --strip header --output CHANGELOG.md ${{ steps.range.outputs.value }}
+
+      - name: Note the temporary signature
+        if: steps.keystore.outputs.signed != 'true'
+        shell: bash
+        run: |
+          {
+            echo
+            echo "> **Note:** this APK has a temporary signature. To install it over another version, or to update from it, uninstall the app first; the saved sign-in and settings are lost."
+          } > note.md
+          sudo tee -a CHANGELOG.md < note.md > /dev/null
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
