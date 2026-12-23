@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,11 +53,13 @@ import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.ProxySettings
+import com.miunlock.app.domain.LastAnswer
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.SubmitTiming
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -156,6 +159,7 @@ fun ApplyScreen(
             if (!conditions.isGood) item { ConditionsWarning(conditions) }
             if (!backgroundReady) item { BackgroundWarning(onSettings) }
         }
+        state.settings.lastAnswer?.takeIf { state.snapshot.phase !in ANSWER_IN_STATUS }?.let { item { LastAnswerCard(it) } }
         item { QuotaCard() }
         if (signedIn) item { AccountCard(state.hasDeviceToken, canChange = !running || state.snapshot.phase == RunPhase.WAITING, onLogin = signIn) }
         // Під час очікування ці значення вже зафіксовано — змінювати нічого.
@@ -168,12 +172,16 @@ fun ApplyScreen(
     }
 
     // Нова така відповідь — привід нагадати знову, навіть якщо вікно вже закривали.
-    var dismissed by rememberSaveable(state.snapshot.retryLater) { mutableStateOf(false) }
-    if (state.snapshot.retryLater && !running && !state.settings.hideRetryLaterHint && !dismissed) {
+    // Зі щоденним повтором служба вже чекає далі, тож дивимося й на збережену відповідь.
+    val answer = state.settings.lastAnswer
+    var dismissed by rememberSaveable(state.snapshot.retryLater, answer?.atMs) { mutableStateOf(false) }
+    val unexplained = (state.snapshot.retryLater && !running) || answer?.unexplained == true
+    if (unexplained && state.snapshot.phase != RunPhase.SUCCESS && !state.settings.hideRetryLaterHint && !dismissed) {
         HintDialog(
             title = tr("Це ще не відмова", "This is not a rejection yet", "这并不代表申请失败"),
             onClose = { dontShowAgain ->
                 if (dontShowAgain) dispatch(AppIntent.SetHideRetryLaterHint(true))
+                dispatch(AppIntent.AnswerExplained)
                 dismissed = true
             },
         ) { RetryLaterText() }
@@ -316,6 +324,37 @@ fun ApplyStatus(state: AppState) {
     }
 }
 
+/** Чим скінчилася попередня заявка: під час очікування наступної квоти цього більше ніде не видно. */
+@Composable
+private fun LastAnswerCard(answer: LastAnswer) {
+    SectionCard(tr("Остання відповідь Xiaomi", "Last answer from Xiaomi", "小米最近一次答复"), icon = Icons.Filled.Info) {
+        Text(localizedMessage(answer.message, LocalLanguage.current), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            Instant.ofEpochMilli(answer.atMs).atZone(ZoneId.systemDefault()).format(WAITING_FORMAT),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Місцевий і пекінський час поруч: квоту відкриває другий, а живемо за першим. */
+@Composable
+private fun DualClock(now: Instant) {
+    Row(Modifier.fillMaxWidth()) {
+        ClockColumn(tr("Місцевий час", "Local time", "本地时间"), now.atZone(ZoneId.systemDefault()), Modifier.weight(1f))
+        ClockColumn(tr("Пекін (GMT+8)", "Beijing (GMT+8)", "北京（GMT+8）"), now.atZone(SubmitTiming.BEIJING), Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ClockColumn(title: String, time: ZonedDateTime, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(time.format(CLOCK_FORMAT), style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
+        Text(time.format(DAY_FORMAT), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** Скільки лишилося до нової квоти й котра це година за місцевим часом. */
 @Composable
 private fun QuotaCard() {
@@ -348,6 +387,7 @@ private fun QuotaCard() {
                 textAlign = TextAlign.Center,
             )
         }
+        DualClock(now)
     }
 }
 
@@ -478,5 +518,10 @@ private const val DELAY_STEP = 10f
 /** Звичайне очікування; інший текст (наприклад, «Повторю завтра») показуємо як є. */
 private const val WAITING_MESSAGE = "Чекаю на вікно подання"
 private val WAITING_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM, HH:mm")
+
+/** Ці стани вже показують відповідь у верхній картці. */
+private val ANSWER_IN_STATUS = setOf(RunPhase.SUCCESS, RunPhase.ERROR)
+private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM")
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val TARGET_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss.SSS")

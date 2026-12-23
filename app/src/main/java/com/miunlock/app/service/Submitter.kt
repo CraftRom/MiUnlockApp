@@ -16,7 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 
 /** Відправляє заявку рівно в розрахований момент. */
-internal class Submitter(private val api: XiaomiApi) {
+internal class Submitter(private val api: XiaomiApi, private val retryForMs: Long = RETRY_FOR_MS) {
     /**
      * Точна відправка по прогрітому з’єднанню.
      *
@@ -62,23 +62,33 @@ internal class Submitter(private val api: XiaomiApi) {
         }
     }
 
-    /** Обидва з’єднання впали: заявки сервер не бачив, тож повторюємо, поки квота не розійшлася. */
+    /** Ще одна заявка тієї ж ночі: попередню Xiaomi не розглянула. */
+    suspend fun resend(credentials: Credentials, proxy: ProxySettings): ApplyResult =
+        retrySend(api.prepareApply(credentials, proxy))
+
+    /**
+     * Обидва з’єднання впали: відповіді немає, тож повторюємо, поки квота не
+     * розійшлася. Паузи ростуть: короткий збій мережі не коштує заявки, а
+     * перевантажений сервер не отримує шквалу запитів.
+     */
     private suspend fun retrySend(call: Call): ApplyResult {
-        var last: Throwable? = null
-        repeat(SEND_ATTEMPTS) { attempt ->
-            delay(150L * (attempt + 1))
-            withContext(Dispatchers.IO) { runCatching { api.executeApply(call.clone()) } }
-                .onSuccess { return it }
-                .onFailure {
-                    last = it
-                    DebugLog.warn(LogTag.API, "повтор ${attempt + 1} не вдався: ${it.message}")
-                }
+        val started = System.nanoTime()
+        var pause = FIRST_PAUSE_MS
+        while (true) {
+            delay(pause)
+            val attempt = withContext(Dispatchers.IO) { runCatching { api.executeApply(call.clone()) } }
+            attempt.onSuccess { return it }
+            val error = attempt.exceptionOrNull() ?: IllegalStateException("Мережева помилка")
+            DebugLog.warn(LogTag.API, "повтор не вдався: ${error.message}")
+            if ((System.nanoTime() - started) / 1_000_000 > retryForMs) throw error
+            pause = (pause * 2).coerceAtMost(MAX_PAUSE_MS)
         }
-        throw last ?: IllegalStateException("Мережева помилка")
     }
 
     private companion object {
         const val FINAL_SPIN_MS = 40L
-        const val SEND_ATTEMPTS = 6
+        const val FIRST_PAUSE_MS = 150L
+        const val MAX_PAUSE_MS = 5_000L
+        const val RETRY_FOR_MS = 60_000L
     }
 }

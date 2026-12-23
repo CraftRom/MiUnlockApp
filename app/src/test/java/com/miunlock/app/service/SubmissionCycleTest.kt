@@ -51,6 +51,8 @@ class SubmissionCycleTest {
     /** Момент приходу кожної заявки відносно півночі, мс. */
     private val arrivals = CopyOnWriteArrayList<Long>()
     @Volatile private var state = CAN_APPLY
+    /** Відповіді на перші заявки; далі діє [verdict]. */
+    private val firstAnswers = CopyOnWriteArrayList<String>()
     @Volatile private var verdict = """{"apply_result":3,"deadline_format":"12/25"}"""
 
     @Before
@@ -59,6 +61,7 @@ class SubmissionCycleTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method != "POST") return MockResponse().setBody("""{"code":0,"data":$state}""")
                 arrivals += -clock.nanosUntil(midnight) / 1_000_000
+                firstAnswers.getOrNull(arrivals.size - 1)?.let { return MockResponse().setBody(it) }
                 return MockResponse().setBody("""{"code":0,"ts":${midnight.epochSecond},"data":$verdict}""")
             }
         }
@@ -70,6 +73,7 @@ class SubmissionCycleTest {
         runBlocking {
             store.markRunning(false)
             store.setLandingMs(40)
+            store.setLastAnswer(null)
             store.update { copy(credentials = Credentials("token", "device"), repeatDaily = true) }
         }
     }
@@ -120,6 +124,35 @@ class SubmissionCycleTest {
         assertEquals(1, arrivals.size)
         assertTrue("прийшла через ${arrivals[0]} мс", arrivals[0] in 10..150)
         assertEquals(35, runBlocking { store.landingMs() })
+        assertTrue(runBlocking { store.isArmed() })
+        val answer = runBlocking { store.current() }.lastAnswer
+        assertEquals("Ліміт заявок вичерпано. Повторіть після 12/25 (GMT+8)", answer?.message)
+        assertEquals(true, answer?.unexplained)
+    }
+
+    @Test
+    fun `нерозглянуту заявку надсилає ще раз тієї ж ночі`() {
+        firstAnswers += """{"code":100004,"msg":"need login"}"""
+        verdict = """{"apply_result":1}"""
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(30) { arrivals.size == 2 && phase.phase == RunPhase.SUCCESS })
+    }
+
+    @Test
+    fun `ліміт до півночі за часом сервера — вчорашній, заявка йде знову`() {
+        firstAnswers += """{"code":0,"ts":${midnight.epochSecond - 1},"data":$verdict}"""
+        verdict = """{"apply_result":1}"""
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(30) { arrivals.size == 2 && phase.phase == RunPhase.SUCCESS })
+        assertEquals(80, runBlocking { store.landingMs() })
+    }
+
+    @Test
+    fun `збій сервера не припиняє щоденних спроб, а повторів небагато`() {
+        repeat(9) { firstAnswers += """{"code":500,"msg":"busy"}""" }
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(40) { arrivals.isNotEmpty() && waitingForNextDay() })
+        assertEquals(4, arrivals.size)
         assertTrue(runBlocking { store.isArmed() })
     }
 

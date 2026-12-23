@@ -42,6 +42,10 @@ Application mode:
 - Check whether the account is ready for an unlock application.
 - Measure Xiaomi API response time during the check and automatically set a recommended request advance.
 - Wait for the right time and send the application automatically.
+- Retry every day until Xiaomi grants the permission (can be turned off).
+- If the application was not considered because of a server failure, a dropped connection or an expired session, check the account status and send it again the same night, up to three times.
+- Keep Xiaomi's last answer and its explanation on screen while waiting for the next quota.
+- Show local and Beijing time next to the quota countdown.
 - Optionally route Xiaomi Account sign-in, API checks, and the application request through an HTTP proxy.
 - Stay active in the background with the screen off.
 - Show a live status in notifications, including a stop button.

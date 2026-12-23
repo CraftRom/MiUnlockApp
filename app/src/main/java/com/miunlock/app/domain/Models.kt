@@ -38,6 +38,8 @@ data class UserSettings(
     val autoResume: Boolean = true,
     /** Коли система востаннє обірвала очікування; лише для показу. */
     val interruptedAt: Long? = null,
+    /** Остання відповідь Xiaomi на заявку; переживає перехід до очікування й перезапуск. */
+    val lastAnswer: LastAnswer? = null,
     val vibration: Boolean = true,
     val statusNotifications: Boolean = true,
     val language: String = "uk",
@@ -50,6 +52,9 @@ data class UserSettings(
             ProxyType.NONE -> ProxySettings()
         }
 }
+
+/** @param unexplained відповідь ще не пояснено людині: «спробуйте завтра» — не відмова. */
+data class LastAnswer(val atMs: Long, val message: String, val unexplained: Boolean = false)
 
 enum class RunPhase {
     IDLE, CHECKING, WAITING, WARMING, SENDING, SUCCESS, ERROR, STOPPED;
@@ -79,6 +84,18 @@ data class StateResult(
     val buttonState: Int = -1,
 )
 
+/** Чи надсилати заявку ще раз тієї ж ночі. */
+enum class FollowUp {
+    /** Вирок або пряма відмова: повтор сьогодні нічого не змінить. */
+    NONE,
+
+    /** Сесія скінчилася або стався збій: заявку не розглянуто, а квота ще може бути. */
+    AT_ONCE,
+
+    /** Відповідь без вироку: сервер приймає наступну заявку не раніше ніж за хвилину. */
+    AFTER_PAUSE,
+}
+
 data class ApplyResult(
     val code: Int,
     val message: String,
@@ -86,6 +103,9 @@ data class ApplyResult(
     val successful: Boolean = false,
     /** Xiaomi не подтвердил результат явно: правду даст только проверка статуса. */
     val needsStateCheck: Boolean = false,
+    val followUp: FollowUp = FollowUp.NONE,
+    /** Акаунт заблоковано назавжди: щоденне повторення не має сенсу. */
+    val banned: Boolean = false,
 ) {
     companion object {
         /**
@@ -113,6 +133,7 @@ sealed interface AppIntent {
     data object Start : AppIntent
     data object Stop : AppIntent
     data object CheckNow : AppIntent
+    data object AnswerExplained : AppIntent
     data object CheckProxy : AppIntent
     data object DismissMessage : AppIntent
 }

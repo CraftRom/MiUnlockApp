@@ -1,5 +1,6 @@
 package com.miunlock.app.data
 
+import com.miunlock.app.domain.FollowUp
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -140,5 +141,18 @@ class XiaomiApiTest {
         assertEquals(5, result.code)
         assertTrue(result.message.contains("is_pass=7"))
         assertTrue(result.message.contains("button_state=9"))
+    }
+
+    @Test
+    fun `повторюємо лише нерозглянуті заявки`() {
+        fun followUp(body: String) = api.parseApply(JSONObject(body)).followUp
+        assertEquals(FollowUp.AT_ONCE, followUp("""{"code": 100004}"""))
+        assertEquals(FollowUp.AT_ONCE, followUp("""{"code": 500, "msg": "busy"}"""))
+        assertEquals(FollowUp.AT_ONCE, followUp("""{"code": 0}"""))
+        assertEquals(FollowUp.AFTER_PAUSE, followUp("""{"code": 100003}"""))
+        assertEquals(FollowUp.AFTER_PAUSE, followUp("""{"code": 0, "data": {"apply_result": 6}}"""))
+        for (verdict in 1..4) assertEquals(FollowUp.NONE, followUp("""{"code": 0, "data": {"apply_result": $verdict}}"""))
+        assertEquals(FollowUp.NONE, followUp("""{"code": 100001}"""))
+        assertTrue(api.parseApply(JSONObject("""{"code": 100009}""")).banned)
     }
 }

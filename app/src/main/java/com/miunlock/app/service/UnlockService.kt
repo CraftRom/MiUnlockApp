@@ -23,6 +23,8 @@ import com.miunlock.app.data.LogTag
 import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.domain.ApplyResult
+import com.miunlock.app.domain.FollowUp
+import com.miunlock.app.domain.LastAnswer
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.ServiceSnapshot
 import com.miunlock.app.domain.SubmitTiming
@@ -386,64 +388,95 @@ class UnlockService : Service() {
         // быть ни уведомлений, ни журнала.
         publish(RunPhase.SENDING, "Надсилаю заявку…", target)
 
-        var result = try {
+        val first = delivered {
             Submitter(container.api).send(settings.credentials, settings.proxy, (rtt ?: DEFAULT_RTT_MS) + BACKUP_MARGIN_MS) {
                 clock.nanosUntil(target)
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!settings.repeatDaily) throw e
-            DebugLog.error(LogTag.API, "заявку не надіслано: ${e.message}")
-            ApplyResult(CODE_NOT_SENT, "Мережева помилка", needsStateCheck = true)
         }
-        if (settings.autoDelay) learnLanding(landing, result, midnight)
-        if (!result.successful) {
-            DebugLog.add("Перша відповідь Xiaomi: ${result.message}. Перевіряю фактичний статус акаунта...")
-            publish(RunPhase.CHECKING, "Перевіряю фактичний статус акаунта…", target)
-            delay(1500)
-            try {
-                // Одобрение ловится по всем источникам: Xiaomi часто отвечает
-                // «лимит», а разрешение при этом уже выдано.
-                val after = accountStatus(settings)
-                if (after.granted) {
-                    DebugLog.add("Контрольна перевірка: дозвіл є (джерело ${after.source})")
-                    result = ApplyResult(
-                        code = 1,
-                        message = "Доступ успішно отримано! (Xiaomi повернула відповідь про ліміт, але доступ активовано)",
-                        serverTime = result.serverTime,
-                        successful = true,
-                    )
-                } else {
-                    DebugLog.add("Контрольна перевірка: дозволу немає (${after.message})")
-                    // Xiaomi не подтвердил заявку — показываем фактический
-                    // статус аккаунта, а не своё предположение о причине.
-                    if (result.needsStateCheck) {
-                        result = result.copy(message = "Xiaomi не підтвердила заявку. ${after.message}")
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                DebugLog.warn(LogTag.API, "контрольна перевірка не вдалася: ${e.message}")
-            }
-        }
+        if (settings.autoDelay) learnLanding(landing, first, midnight)
+        // «Ліміт» до півночі за часом Xiaomi — це вчорашня квота: сьогоднішня щойно відкрилася.
+        val yesterdaysLimit = first.code == CODE_LIMIT && first.serverTime?.isBefore(midnight) == true
+        val result = followUp(if (yesterdaysLimit) first.copy(followUp = FollowUp.AT_ONCE) else first, target)
 
-        if (!result.successful && settings.repeatDaily &&
-            (result.code in REPEAT_CODES || result.message == XiaomiApi.NEEDS_LOGIN)
-        ) {
+        // Екран далі показує вже наступне очікування, тому відповідь зберігаємо окремо.
+        val retryLater = !result.successful && result.code in RETRY_LATER_CODES
+        container.settingsStore.setLastAnswer(LastAnswer(System.currentTimeMillis(), result.message, unexplained = retryLater))
+        // Будь-який збій, крім блокування назавжди, завтра може минути.
+        if (!result.successful && settings.repeatDaily && !result.banned) {
             val message = "Повторю завтра. ${result.message}"
             showResult(false, message, result, final = false)
-            publish(RunPhase.WAITING, message, target, result.serverTime, retryLater = true)
+            publish(RunPhase.WAITING, message, target, result.serverTime, retryLater = retryLater)
             return midnight
         }
         val phase = if (result.successful) RunPhase.SUCCESS else RunPhase.ERROR
-        // Коды 2 и 3 — «повторите позже»/«лимит»: это не отказ, разрешение
-        // на сервере могло быть выдано, поэтому показываем окно с подсказкой.
-        val retryLater = !result.successful && result.code in RETRY_LATER_CODES
         publish(phase, result.message, target, result.serverTime, retryLater = retryLater)
         showResult(result.successful, result.message, result)
         return null
+    }
+
+    /** Заявка, яка не дійшла, — теж результат: далі вирішують перевірка статусу й повтор. */
+    private suspend fun delivered(send: suspend () -> ApplyResult): ApplyResult = try {
+        send()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        DebugLog.error(LogTag.API, "заявку не надіслано: ${e.message}")
+        ApplyResult(CODE_NOT_SENT, "Мережева помилка", needsStateCheck = true, followUp = FollowUp.AT_ONCE)
+    }
+
+    /**
+     * Уточнює відповідь за фактичним статусом акаунта. Якщо заявку не розглянуто
+     * (скінчилася сесія, стався збій, сервер просить зачекати), а статус каже
+     * «можна подавати», надсилає її ще раз — не більше [MAX_RESENDS] разів.
+     */
+    private suspend fun followUp(first: ApplyResult, target: Instant): ApplyResult {
+        var result = first
+        var resends = 0
+        while (!result.successful) {
+            val again = result.followUp != FollowUp.NONE && resends < MAX_RESENDS
+            DebugLog.add("Відповідь Xiaomi: ${result.message}. Перевіряю фактичний статус акаунта...")
+            publish(RunPhase.CHECKING, "Перевіряю фактичний статус акаунта…", target)
+            delay(CONFIRM_DELAY_MS)
+            var after = statusAfterSend()
+            if (after?.granted != true && again && result.followUp == FollowUp.AFTER_PAUSE) {
+                publish(RunPhase.CHECKING, "Відповіді ще немає. За хвилину перевірю знову…", target)
+                delay(RESEND_PAUSE_MS)
+                after = statusAfterSend()
+            }
+            if (after == null) return result
+            if (after.granted) {
+                DebugLog.add("Контрольна перевірка: дозвіл є (джерело ${after.source})")
+                return ApplyResult(
+                    code = 1,
+                    message = "Доступ успішно отримано! (Xiaomi повернула відповідь про ліміт, але доступ активовано)",
+                    serverTime = result.serverTime,
+                    successful = true,
+                )
+            }
+            DebugLog.add("Контрольна перевірка: дозволу немає (${after.message})")
+            if (!again || !after.canApply) {
+                // Xiaomi не подтвердил заявку — показываем фактический
+                // статус аккаунта, а не своё предположение о причине.
+                return if (result.needsStateCheck) result.copy(message = "Xiaomi не підтвердила заявку. ${after.message}") else result
+            }
+            resends++
+            DebugLog.add("Заявку не розглянуто — надсилаю ще раз ($resends/$MAX_RESENDS)")
+            publish(RunPhase.SENDING, "Надсилаю заявку…", target)
+            // Перевірка могла продовжити сесію, тому дані входу беремо свіжі.
+            val current = container.settingsStore.current()
+            result = delivered { Submitter(container.api).resend(current.credentials, current.proxy) }
+        }
+        return result
+    }
+
+    /** Xiaomi часто відповідає «ліміт», коли дозвіл уже видано; null — перевірити не вдалося. */
+    private suspend fun statusAfterSend(): AccountStatus? = try {
+        accountStatus(container.settingsStore.current())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        DebugLog.warn(LogTag.API, "контрольна перевірка не вдалася: ${e.message}")
+        null
     }
 
     private fun finishGranted(status: AccountStatus): Instant? {
@@ -456,7 +489,7 @@ class UnlockService : Service() {
     private suspend fun learnLanding(landing: Int, result: ApplyResult, midnight: Instant) {
         val serverTime = result.serverTime ?: return
         val early = serverTime.isBefore(midnight)
-        val next = SubmitTiming.nextLanding(landing, arrivedEarly = early, quotaFull = result.code == 3)
+        val next = SubmitTiming.nextLanding(landing, arrivedEarly = early, quotaFull = result.code == CODE_LIMIT)
         DebugLog.add("Заявка прийшла ${if (early) "ДО півночі" else "після півночі"} за часом Xiaomi; наступний запас $next мс")
         if (next != landing) container.settingsStore.setLandingMs(next)
     }
@@ -866,13 +899,16 @@ class UnlockService : Service() {
         private const val RESULT_NOTIFICATION_ID = 6901
 
         /** Ответы Xiaomi «повторите позже»: не отказ, разрешение могло быть выдано. */
-        private val RETRY_LATER_CODES = setOf(2, 3)
+        private val RETRY_LATER_CODES = setOf(2, CODE_LIMIT)
 
         /** Заявка не ушла из-за сети; ответов с таким кодом у Xiaomi нет. */
         private const val CODE_NOT_SENT = -2
 
-        /** Завтра є сенс. Блокування (2) теж: перед кожною квотою статус перевіряється, і під час блокування заявка не йде. */
-        private val REPEAT_CODES = setOf(2, 3, 6, 7, CODE_NOT_SENT)
+        /** Денну квоту вичерпано. */
+        private const val CODE_LIMIT = 3
+        private const val MAX_RESENDS = 3
+        private const val CONFIRM_DELAY_MS = 1_500L
+        private const val RESEND_PAUSE_MS = 61_000L
 
         private const val NANOS_IN_SECOND = 1_000_000_000L
         private const val RECHECK_SECONDS = 300L
