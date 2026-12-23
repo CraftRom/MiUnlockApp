@@ -26,4 +26,9 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        (application as MiUnlockApp).container.updates.autoCheck()
+    }
 }

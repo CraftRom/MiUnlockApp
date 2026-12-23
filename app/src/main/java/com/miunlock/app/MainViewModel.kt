@@ -7,6 +7,7 @@ import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.Credentials
+import com.miunlock.app.domain.allowsInstall
 import com.miunlock.app.data.AuthDump
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.XiaomiApi
@@ -18,6 +19,7 @@ import com.miunlock.app.unlock.UnlockApi
 import com.miunlock.app.unlock.UnlockOutcome
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.service.UnlockService
+import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -90,6 +92,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         appState.copy(account = account)
     }.combine(app.container.timing) { appState, timing ->
         appState.copy(timing = timing)
+    }.combine(app.container.updates.state) { appState, update ->
+        appState.copy(update = update)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppState())
 
     fun dispatch(intent: AppIntent) {
@@ -115,8 +119,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AppIntent.AnswerExplained -> viewModelScope.launch { app.container.settingsStore.markAnswerExplained() }
             AppIntent.CheckNow -> checkNow()
             AppIntent.CheckProxy -> checkProxy()
+            is AppIntent.SetAutoUpdateCheck -> updateSettings { copy(autoUpdateCheck = intent.value) }
+            AppIntent.CheckUpdate -> app.container.updates.check()
+            AppIntent.DownloadUpdate -> app.container.updates.download()
+            AppIntent.CancelUpdate -> app.container.updates.cancel()
+            AppIntent.InstallUpdate -> installUpdate()
             AppIntent.DismissMessage -> snackbar.value = null
         }
+    }
+
+    /** Перезапуск перед самою подачею зірвав би її, тому тоді встановлення лишається за кнопкою. */
+    private fun installUpdate() {
+        val allowed = UnlockService.snapshot.value.allowsInstall(Instant.now())
+        if (allowed) app.container.updates.install() else app.container.updates.postponeInstall()
     }
 
     private fun saveCredentials() = viewModelScope.launch {

@@ -59,6 +59,11 @@ fun RootScreen(state: AppState, dispatch: (AppIntent) -> Unit) {
     val unlock: UnlockViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
     LaunchedEffect(language) { unlock.setLanguage(language) }
 
+    // Файл щойно завантажено: одразу відкриваємо встановлення, на будь-якому екрані.
+    LaunchedEffect(state.update.installRequested) {
+        if (state.update.installRequested) dispatch(AppIntent.InstallUpdate)
+    }
+
     val back: () -> Unit = { nav.back() }
     NavHost(
         navController = nav,
@@ -73,12 +78,14 @@ fun RootScreen(state: AppState, dispatch: (AppIntent) -> Unit) {
                 onUnlock = { nav.open(Route.UNLOCK) },
                 onConsole = { nav.open(Route.CONSOLE) },
                 onSettings = { nav.open(Route.SETTINGS) },
+                dispatch = dispatch,
             )
         }
         composable(Route.SETTINGS) {
             GeneralSettingsScreen(
+                state = state,
                 version = BuildConfig.VERSION_NAME,
-                onLanguage = { dispatch(AppIntent.SetLanguage(it)) },
+                dispatch = dispatch,
                 onSource = { openLink(context, REPO_URL) },
                 onBack = back,
             )

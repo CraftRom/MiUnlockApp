@@ -23,6 +23,7 @@ class AppContainer(context: Context) {
     /** Остання відповідь про акаунт і останній замір затримки: їх оновлюють і служба, і кнопка «Перевірити». */
     val account = MutableStateFlow<AccountCheck?>(null)
     val timing = MutableStateFlow<LinkTiming?>(null)
+    val updates = Updates(context, settingsStore)
 
     /** Сессия режима разблокировки — отдельно от сессии заявки. */
     val unlockStore = UnlockStore(context)

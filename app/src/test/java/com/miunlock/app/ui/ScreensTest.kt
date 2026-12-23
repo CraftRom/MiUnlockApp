@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -27,7 +28,9 @@ import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.domain.AccountCheck
 import com.miunlock.app.domain.AppIntent
+import com.miunlock.app.domain.AppRelease
 import com.miunlock.app.domain.AppState
+import com.miunlock.app.domain.AppVersion
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.LastAnswer
 import com.miunlock.app.domain.LinkTiming
@@ -36,6 +39,8 @@ import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.ServiceSnapshot
 import com.miunlock.app.domain.SessionInfo
+import com.miunlock.app.domain.UpdatePhase
+import com.miunlock.app.domain.UpdateState
 import com.miunlock.app.domain.UserSettings
 import com.miunlock.app.ui.theme.MiUnlockTheme
 import com.miunlock.app.unlock.UnlockSession
@@ -293,10 +298,46 @@ class ScreensTest {
     @Test
     fun `загальні налаштування`() {
         var language = ""
-        show(dark = true) { GeneralSettingsScreen("1.6.0", { language = it }, {}, {}) }
+        val latest = UpdateState(UpdatePhase.UP_TO_DATE, checkedAtMs = checkedAt)
+        show(dark = true) {
+            GeneralSettingsScreen(AppState(update = latest), "1.6.2", { language = (it as? AppIntent.SetLanguage)?.value ?: language }, {}, {})
+        }
         shot("settings_dark")
         rule.onNodeWithText("English").performClick()
         assertEquals("en", language)
+    }
+
+    private val release = AppRelease(
+        AppVersion(1, 6, 3), Instant.parse("2026-12-24T09:00:00Z"), "New Features\n• Check for updates in the app\nBug Fixes\n• Fix the delay earlier",
+        52_161_282, "https://github.com/", null,
+    )
+
+    @Test
+    fun `нову версію видно на головному екрані`() {
+        val sent = mutableListOf<AppIntent>()
+        show { HomeScreen(AppState(update = UpdateState(UpdatePhase.AVAILABLE, release)), {}, {}, {}, {}, "1.6.2") { sent += it } }
+        rule.onNodeWithText("Встановлено 1.6.2 · 24.12.2026 · 52 МБ").assertIsDisplayed()
+        rule.onNodeWithText("Що нового").performClick()
+        rule.onNodeWithText("Check for updates in the app", substring = true).assertIsDisplayed()
+        shot("update_available")
+        rule.onNodeWithText("Завантажити й встановити").performClick()
+        assertEquals(listOf<AppIntent>(AppIntent.DownloadUpdate), sent)
+    }
+
+    @Test
+    fun `завантаження показує поступ, а перед подачею встановлення чекає`() {
+        var state by mutableStateOf(AppState(update = UpdateState(UpdatePhase.DOWNLOADING, release, percent = 43)))
+        show { HomeScreen(state, {}, {}, {}, {}, "1.6.2") }
+        rule.onNodeWithText("Завантаження: 43%").assertIsDisplayed()
+        shot("update_downloading")
+        val soon = ServiceSnapshot(RunPhase.WAITING, "Чекаю на вікно подання", Instant.parse("2026-12-22T11:34:00Z"))
+        state = AppState(update = UpdateState(UpdatePhase.READY, release), snapshot = soon)
+        rule.waitForIdle()
+        rule.onNodeWithText("Встановити").assertIsNotEnabled()
+        state = state.copy(snapshot = soon.copy(target = Instant.parse("2026-12-22T16:00:00Z")))
+        rule.waitForIdle()
+        rule.onNodeWithText("Встановити").assertIsEnabled()
+        shot("update_ready")
     }
 
     @Test

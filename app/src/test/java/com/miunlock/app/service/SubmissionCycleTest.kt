@@ -54,6 +54,8 @@ class SubmissionCycleTest {
 
     /** Момент приходу кожної заявки відносно півночі, мс. */
     private val arrivals = CopyOnWriteArrayList<Long>()
+    /** Скільки лишалося до півночі, коли приходив кожен запит для заміру, мс. */
+    private val pings = CopyOnWriteArrayList<Long>()
     @Volatile private var state = CAN_APPLY
     @Volatile private var answerDelayMs = 0L
     @Volatile private var stateBroken = false
@@ -66,6 +68,7 @@ class SubmissionCycleTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (stateBroken && request.path.orEmpty().endsWith("/state")) return MockResponse().setBody("""{"code":100004}""")
+                if (request.path == "/") pings += clock.nanosUntil(midnight) / 1_000_000
                 if (request.method != "POST") return MockResponse().setBody("""{"code":0,"data":$state}""")
                 cookies += request.getHeader("Cookie").orEmpty()
                 arrivals += -clock.nanosUntil(midnight) / 1_000_000
@@ -233,6 +236,16 @@ class SubmissionCycleTest {
         assertEquals(SubmitTiming.advanceFor(timing.rttMs, 40), timing.advanceMs)
         assertEquals(AccountCheck.Verdict.CAN_APPLY, app.container.account.value?.verdict)
         assertEquals(0, arrivals.size)
+    }
+
+    @Test
+    fun `перед самим надсиланням затримку вже не міряють`() {
+        startBefore(39)
+        assertTrue("${phase.phase} ${phase.message}", await(55) { arrivals.isNotEmpty() && waitingForNextDay() })
+        assertTrue("прийшла через ${arrivals[0]} мс", arrivals[0] in 10..150)
+        // Лишаються два запити, що тримають відкритими основне й запасне з’єднання.
+        assertEquals("$pings", 2, pings.count { it in 1..15_000 })
+        assertTrue("$pings", pings.any { it > 20_000 })
     }
 
     @Test

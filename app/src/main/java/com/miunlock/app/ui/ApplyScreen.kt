@@ -423,9 +423,9 @@ private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit) {
         if (running) {
             BodyText(
                 tr(
-                    "За 4, 3 і 2 хвилини до півночі та перед самим надсиланням затримка вимірюється знову.",
-                    "The delay is measured again 4, 3 and 2 minutes before midnight and right before sending.",
-                    "零点前 4、3、2 分钟及发送前会重新测量延迟。",
+                    "За 4, 3 і 2 хвилини до півночі затримка вимірюється знову, а за пів хвилини фіксується. Перед самим надсиланням замірів немає.",
+                    "The delay is measured again 4, 3 and 2 minutes before midnight and fixed half a minute before. Nothing is measured right before sending.",
+                    "零点前 4、3、2 分钟会重新测量延迟，零点前约半分钟确定最终值，发送前不再测量。",
                 ),
             )
             return@SectionCard
@@ -433,9 +433,9 @@ private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit) {
         SwitchRow(
             title = tr("Розраховувати автоматично", "Calculate automatically", "自动计算"),
             supporting = tr(
-                "Затримка до Xiaomi вимірюється просто перед надсиланням.",
-                "The delay to Xiaomi is measured just before sending.",
-                "发送前实时测量到小米服务器的延迟。",
+                "Затримка до Xiaomi вимірюється в останні хвилини перед північчю.",
+                "The delay to Xiaomi is measured in the last minutes before midnight.",
+                "在零点前的最后几分钟测量到小米服务器的延迟。",
             ),
             checked = settings.autoDelay,
             onChange = { dispatch(if (it) AppIntent.EnableAutoDelay else AppIntent.SetDelay(settings.delayMs)) },

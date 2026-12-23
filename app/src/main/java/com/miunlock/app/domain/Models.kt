@@ -49,6 +49,7 @@ data class UserSettings(
     val language: String = "uk",
     /** Пользователь нажал «Принять» с галочкой — окно про «попробуйте завтра» больше не показываем. */
     val hideRetryLaterHint: Boolean = false,
+    val autoUpdateCheck: Boolean = true,
 ) {
     val proxy: ProxySettings
         get() = when (proxyType) {
@@ -143,6 +144,11 @@ sealed interface AppIntent {
     data object CheckNow : AppIntent
     data object AnswerExplained : AppIntent
     data object CheckProxy : AppIntent
+    data class SetAutoUpdateCheck(val value: Boolean) : AppIntent
+    data object CheckUpdate : AppIntent
+    data object DownloadUpdate : AppIntent
+    data object CancelUpdate : AppIntent
+    data object InstallUpdate : AppIntent
     data object DismissMessage : AppIntent
 }
 
@@ -159,4 +165,5 @@ data class AppState(
     /** Остання відповідь Xiaomi про акаунт; null — ще не питали. */
     val account: AccountCheck? = null,
     val timing: LinkTiming? = null,
+    val update: UpdateState = UpdateState(),
 )

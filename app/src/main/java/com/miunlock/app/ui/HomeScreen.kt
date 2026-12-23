@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.miunlock.app.BuildConfig
+import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 
 /** Стартовий екран: вибір режиму та порядок дій. */
@@ -35,6 +37,8 @@ fun HomeScreen(
     onUnlock: () -> Unit,
     onConsole: () -> Unit,
     onSettings: () -> Unit,
+    installed: String = BuildConfig.VERSION_NAME,
+    dispatch: (AppIntent) -> Unit = {},
 ) {
     AppScaffold(
         title = "MiUnlockApp",
@@ -50,6 +54,7 @@ fun HomeScreen(
         if (state.snapshot.phase.isRunning) {
             item { ApplyStatus(state) }
         }
+        if (state.update.release != null) item { UpdateCard(state, installed, dispatch) }
         item {
             ModeCard(
                 icon = Icons.AutoMirrored.Filled.Send,
