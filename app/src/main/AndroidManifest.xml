@@ -20,6 +20,9 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
+    <!-- Оновлення з GitHub: файл ставить система, і вона питає людину. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:name=".MiUnlockApp"
         android:allowBackup="false"
@@ -55,6 +58,17 @@
             android:name=".service.QrLoginService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Віддає системі лише теку з завантаженим оновленням. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <receiver
             android:name=".service.WakeReceiver"

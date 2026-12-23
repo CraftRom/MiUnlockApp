@@ -406,6 +406,9 @@ class UnlockService : Service() {
         val exact = WakeGuard.arm(this, leftMs)
         if (known != null) publishWaiting(known, midnight) else publish(RunPhase.WAITING, WAITING_MESSAGE, midnight)
         if (leftMs > RECHECK_SECONDS * 1_000) measureLink(clock)
+        if (leftMs > WakeGuard.PREFLIGHT_MS) {
+            container.updates.autoCheck { (application as MiUnlockApp).notifyUpdate(it.version.toString(), language) }
+        }
         if (exact && leftMs > WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) letSleep()
 
         var status = known
@@ -465,15 +468,20 @@ class UnlockService : Service() {
             } ?: 0
         }
 
+        // Останній замір і рішення — тут: перед самим надсиланням на це часу вже немає.
+        if (clock.nanosUntil(midnight) > FIX_SECONDS * NANOS_IN_SECOND) recent = measureLink(clock) ?: recent
+
         val manualAdvance = if (settings.autoDelay) 0L else settings.delayMs.toLong()
         waitUntil(clock, midnight.minusSeconds(WARM_SECONDS).minusMillis(manualAdvance), midnight)
         publish(RunPhase.WARMING, "Прогріваю з’єднання…", midnight)
         val backup = scope.async {
-            container.api.warmUp(settings.proxy, samples = 1, timeoutMs = 3_000, lane = XiaomiApi.BACKUP_LANE)
+            container.api.warmUp(settings.proxy, samples = 0, timeoutMs = 3_000, lane = XiaomiApi.BACKUP_LANE)
         }
-        val rtts = container.api.roundTrips(settings.proxy, timeoutMs = 1_200)
-        // Останній замір міг не вдатися: значення хвилинної давнини точніше за типове.
-        val rtt = rtts.minOrNull() ?: recent?.rttMs
+        // Один запит лише тримає з’єднання відкритим: без нього заявка чекала б на TCP і TLS.
+        // Міряємо тут тільки тоді, коли запустили щойно й раніших замірів немає.
+        val samples = recent?.samplesMs.also { if (it != null) container.api.warmUp(settings.proxy, samples = 0, timeoutMs = 1_200) }
+            ?: container.api.roundTrips(settings.proxy, timeoutMs = 1_200)
+        val rtt = samples.minOrNull()
         withTimeoutOrNull(1_000) { backup.await() }
         val landing = container.settingsStore.landingMs()
         val advance = when {
@@ -482,7 +490,7 @@ class UnlockService : Service() {
             else -> SubmitTiming.DEFAULT_ADVANCE_MS
         } + serverShift - if (settings.autoDelay && status?.isRefused == true) BLOCK_END_MARGIN_MS else 0
         val target = midnight.minusMillis(advance.toLong())
-        rtts.ifEmpty { recent?.samplesMs }?.let { container.timing.value = linkTiming(it, advance, clock).copy(clockShiftMs = serverShift) }
+        samples.takeIf { it.isNotEmpty() }?.let { container.timing.value = linkTiming(it, advance, clock).copy(clockShiftMs = serverShift) }
         DebugLog.add("Випередження: $advance мс (${if (settings.autoDelay) "авто, прихід через $landing мс після півночі, поправка годинника $serverShift мс" else "вручну"})")
         // Людина могла ввійти знову вже після останньої перевірки.
         val credentials = container.settingsStore.current().credentials
@@ -1081,6 +1089,9 @@ class UnlockService : Service() {
         private const val BLOCK_END_MARGIN_MS = 200
         private const val WAITING_MESSAGE = "Чекаю на вікно подання"
         private const val WARM_SECONDS = 9L
+
+        /** Пізніше заміру не починаємо: на повільній мережі він тривав би до самої підготовки. */
+        private const val FIX_SECONDS = 20L
         private const val AWAKE_SLACK_MS = 30_000L
         private const val HURRY_CHECK_MS = 20_000L
         private const val FULL_CHECK_MS = 180_000L

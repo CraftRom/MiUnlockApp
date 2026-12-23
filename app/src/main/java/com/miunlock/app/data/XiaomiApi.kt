@@ -90,7 +90,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
                 .getOrNull() ?: return@withContext rtts
             if (index > 0) rtts += rtt
         }
-        DebugLog.add("Прогрів: RTT ${rtts.joinToString(", ")} мс")
+        if (rtts.isNotEmpty()) DebugLog.add("Прогрів: RTT ${rtts.joinToString(", ")} мс")
         rtts
     }
 

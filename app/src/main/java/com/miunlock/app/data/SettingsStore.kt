@@ -60,6 +60,9 @@ class SettingsStore(private val context: Context) {
         val loginAt = longPreferencesKey("login_token_at")
         val loginExpires = longPreferencesKey("login_token_expires")
         val accountRegion = stringPreferencesKey("account_region")
+        val autoUpdateCheck = booleanPreferencesKey("auto_update_check")
+        val updateCheckedAt = longPreferencesKey("update_checked_at")
+        val updateSeen = stringPreferencesKey("update_seen")
         val landingMs = intPreferencesKey("landing_ms")
         val answerAt = longPreferencesKey("last_answer_at")
         val answerText = stringPreferencesKey("last_answer_text")
@@ -110,6 +113,7 @@ class SettingsStore(private val context: Context) {
             statusNotifications = p[Keys.statusNotifications] ?: true,
             language = supportedLanguage(p[Keys.language]),
             hideRetryLaterHint = p[Keys.hideRetryLaterHint] ?: false,
+            autoUpdateCheck = p[Keys.autoUpdateCheck] ?: true,
         )
     }
 
@@ -140,7 +144,21 @@ class SettingsStore(private val context: Context) {
             p[Keys.statusNotifications] = settings.statusNotifications
             p[Keys.language] = settings.language
             p[Keys.hideRetryLaterHint] = settings.hideRetryLaterHint
+            p[Keys.autoUpdateCheck] = settings.autoUpdateCheck
         }
+    }
+
+    suspend fun updateCheckedAt(): Long? = context.dataStore.data.first()[Keys.updateCheckedAt]
+
+    suspend fun setUpdateCheckedAt(epochMs: Long) {
+        context.dataStore.edit { it[Keys.updateCheckedAt] = epochMs }
+    }
+
+    /** Версія, про яку людина вже знає: двічі про неї не сповіщаємо. */
+    suspend fun updateSeen(): String? = context.dataStore.data.first()[Keys.updateSeen]
+
+    suspend fun setUpdateSeen(version: String) {
+        context.dataStore.edit { it[Keys.updateSeen] = version }
     }
 
     suspend fun markRunning(value: Boolean) {

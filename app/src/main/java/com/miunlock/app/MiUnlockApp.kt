@@ -65,17 +65,29 @@ class MiUnlockApp : Application() {
     /** Службу не можна запустити з фону: просимо відкрити застосунок. */
     fun notifyNeedsOpening() {
         val language = defaultLanguage()
+        notifyToOpen(
+            NEEDS_OPENING_ID,
+            pickLang(language, "Відкрийте MiUnlockApp", "Open MiUnlockApp", "请打开 MiUnlockApp"),
+            pickLang(
+                language,
+                "Телефон зупинив очікування квоти.",
+                "The phone stopped waiting for the quota.",
+                "手机中止了名额等待。",
+            ),
+        )
+    }
+
+    fun notifyUpdate(version: String, language: String) = notifyToOpen(
+        UPDATE_ID,
+        pickLang(language, "Доступна версія $version", "Version $version is available", "新版本 $version 可用"),
+        pickLang(language, "Відкрийте застосунок, щоб оновити.", "Open the app to update.", "打开应用进行更新。"),
+    )
+
+    private fun notifyToOpen(id: Int, title: String, text: String) {
         val notification = NotificationCompat.Builder(this, UnlockService.RESULT_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(pickLang(language, "Відкрийте MiUnlockApp", "Open MiUnlockApp", "请打开 MiUnlockApp"))
-            .setContentText(
-                pickLang(
-                    language,
-                    "Телефон зупинив очікування квоти.",
-                    "The phone stopped waiting for the quota.",
-                    "手机中止了名额等待。",
-                ),
-            )
+            .setContentTitle(title)
+            .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(
@@ -85,7 +97,7 @@ class MiUnlockApp : Application() {
                 ),
             )
             .build()
-        getSystemService(NotificationManager::class.java).notify(NEEDS_OPENING_ID, notification)
+        getSystemService(NotificationManager::class.java).notify(id, notification)
     }
 
     private fun crashFile() = File(filesDir, "last_crash.txt")
@@ -122,5 +134,6 @@ class MiUnlockApp : Application() {
 
     private companion object {
         const val NEEDS_OPENING_ID = 6903
+        const val UPDATE_ID = 6904
     }
 }

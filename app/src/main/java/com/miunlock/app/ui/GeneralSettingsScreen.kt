@@ -17,13 +17,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import com.miunlock.app.R
+import com.miunlock.app.domain.AppIntent
+import com.miunlock.app.domain.AppState
 import androidx.compose.ui.unit.dp
 
 /** Спільне для обох режимів: мова та відомості про застосунок. */
 @Composable
 fun GeneralSettingsScreen(
+    state: AppState,
     version: String,
-    onLanguage: (String) -> Unit,
+    dispatch: (AppIntent) -> Unit,
     onSource: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -33,13 +36,14 @@ fun GeneralSettingsScreen(
                 ChoiceRow(
                     listOf("uk" to "Українська", "en" to "English", "zh" to "中文"),
                     LocalLanguage.current,
-                    onLanguage,
+                    onSelect = { dispatch(AppIntent.SetLanguage(it)) },
                 )
             }
         }
+        if (state.update.release != null) item { UpdateCard(state, version, dispatch) }
+        item { UpdateSettings(state, version, dispatch) }
         item {
             SectionCard(tr("Про застосунок", "About", "关于"), icon = Icons.Filled.Info) {
-                BodyText(tr("Версія $version", "Version $version", "版本 $version"))
                 BodyText(
                     tr(
                         "Незалежний застосунок, не пов’язаний із Xiaomi. Рішення про дозвіл ухвалює лише Xiaomi.",
