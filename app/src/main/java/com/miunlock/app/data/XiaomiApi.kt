@@ -17,6 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import android.os.SystemClock
 import java.time.Instant
+import java.time.format.DateTimeFormatter
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
@@ -211,7 +212,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         val code = root.optInt("code", -1)
         if (code != 0) return StateResult(-1, errorMessage(code, serverMessage(root)))
         val data = root.optJSONObject("data") ?: return StateResult(-1, "Порожня відповідь сервера")
-        val deadline = data.optString("deadline_format")
+        val deadline = deadlineText(data)
         // Xiaomi отвечает парой is_pass + button_state. Разбираем все
         // сочетания явно: домысливать статус нельзя, иначе человеку
         // показывается причина, которой сервер не называл.
@@ -220,7 +221,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         return when {
             isPass == 1 -> StateResult(1, "Доступ до розблокування вже отримано до $deadline", deadline, isPass, buttonState)
             isPass == 4 && buttonState == 1 -> StateResult(2, "Можна подати заявку", deadline, isPass, buttonState)
-            isPass == 4 && buttonState == 2 -> StateResult(3, "Помилка акаунта. Повторіть після $deadline", deadline, isPass, buttonState)
+            isPass == 4 && buttonState == 2 -> StateResult(3, "Помилка акаунта. Повторіть після $deadline", deadline, isPass, buttonState, deadlineOf(data))
             isPass == 4 && buttonState == 3 -> StateResult(4, "Акаунт створено менше 30 днів тому", deadline, isPass, buttonState)
             else -> StateResult(
                 5,
@@ -258,12 +259,11 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         }
         val data = root.optJSONObject("data")
             ?: return ApplyResult(-1, "Порожня відповідь сервера", serverTime, followUp = FollowUp.AT_ONCE)
-        val deadline = data.optString("deadline_format")
         val applyResult = data.optInt("apply_result", -1)
         return when (applyResult) {
             1 -> ApplyResult(1, "Заявку успішно подано", serverTime, true)
-            2, 4 -> ApplyResult(2, "Помилка акаунта. Повторіть після $deadline", serverTime)
-            3 -> ApplyResult(3, "Ліміт заявок вичерпано. Повторіть після $deadline (GMT+8)", serverTime)
+            2, 4 -> ApplyResult(2, "Помилка акаунта. Повторіть після ${deadlineText(data)}", serverTime, blockedUntil = deadlineOf(data))
+            3 -> ApplyResult(3, "Ліміт заявок вичерпано. Повторіть після ${deadlineText(data).removeSuffix(BEIJING_MARK)}$BEIJING_MARK", serverTime)
             // Остальные значения Xiaomi не описал. Гадать «отклонена» или
             // «повторите позже» нельзя — отправляем человека к статусу заявки.
             else -> ApplyResult(
@@ -275,6 +275,14 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
             )
         }
     }
+
+    private fun deadlineOf(data: JSONObject): Instant? =
+        data.optLong("deadline", 0).takeIf { it > 0 }?.let(Instant::ofEpochSecond)
+
+    /** Xiaomi пише «01/03» про 3 січня, а в нас це читається як 1 березня: беремо повну дату з мітки часу. */
+    private fun deadlineText(data: JSONObject): String =
+        deadlineOf(data)?.atZone(SubmitTiming.BEIJING)?.format(DEADLINE_FORMAT)?.plus(BEIJING_MARK)
+            ?: data.optString("deadline_format")
 
     /** Текст ошибки Xiaomi: в разных ответах он лежит в `msg` или `message`. */
     private fun serverMessage(root: JSONObject): String =
@@ -299,6 +307,8 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
 
         /** Сервер розглянув запит і відмовив: та сама заявка вдруге дасть те саме. */
         private val REJECTED_CODES = setOf(100001, 100002, CODE_BANNED)
+        private const val BEIJING_MARK = " (GMT+8)"
+        private val DEADLINE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy")
         private const val CHECK_SAMPLES = 7
         private const val WARM_SAMPLES = 4
         private val JSON = "application/json; charset=utf-8".toMediaType()

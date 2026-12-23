@@ -82,6 +82,8 @@ data class StateResult(
     /** Сырые поля ответа: нужны, чтобы разбирать чужие статусы без гадания. */
     val isPass: Int = -1,
     val buttonState: Int = -1,
+    /** Кінець блокування за відповіддю сервера. */
+    val blockedUntil: Instant? = null,
 )
 
 /** Чи надсилати заявку ще раз тієї ж ночі. */
@@ -106,6 +108,8 @@ data class ApplyResult(
     val followUp: FollowUp = FollowUp.NONE,
     /** Акаунт заблоковано назавжди: щоденне повторення не має сенсу. */
     val banned: Boolean = false,
+    /** Подачу з цього акаунта призупинено до вказаного моменту. */
+    val blockedUntil: Instant? = null,
 ) {
     companion object {
         /**

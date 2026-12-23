@@ -1,5 +1,6 @@
 package com.miunlock.app.data
 
+import java.time.Instant
 import com.miunlock.app.domain.FollowUp
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -123,6 +124,22 @@ class XiaomiApiTest {
         val result = api.parseState(json)
         assertEquals(3, result.code)
         assertTrue(result.message.contains("2026-12-01"))
+    }
+
+    /** Справжня відповідь: «01/03» — це 3 січня, північ за Пекіном. */
+    @Test
+    fun `блокування має повну дату й точний кінець`() {
+        val data = """"deadline":1798905600,"deadline_format":"01/03""""
+        val end = Instant.parse("2027-01-02T16:00:00Z")
+        val answer = api.parseApply(JSONObject("""{"code":0,"data":{"apply_result":4,$data},"ts":1798041601}"""))
+        assertEquals("Помилка акаунта. Повторіть після 03.01.2027 (GMT+8)", answer.message)
+        assertEquals(end, answer.blockedUntil)
+        val state = api.parseState(JSONObject("""{"code":0,"data":{"button_state":2,"is_pass":4,$data}}"""))
+        assertEquals("Помилка акаунта. Повторіть після 03.01.2027 (GMT+8)", state.message)
+        assertEquals(end, state.blockedUntil)
+        val limit = api.parseApply(JSONObject("""{"code":0,"data":{"apply_result":3,$data}}"""))
+        assertEquals("Ліміт заявок вичерпано. Повторіть після 03.01.2027 (GMT+8)", limit.message)
+        assertEquals(null, limit.blockedUntil)
     }
 
     @Test
