@@ -25,14 +25,17 @@ import androidx.core.view.WindowInsetsCompat
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.NetworkConditions
+import com.miunlock.app.domain.AccountCheck
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.LastAnswer
+import com.miunlock.app.domain.LinkTiming
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.ServiceSnapshot
+import com.miunlock.app.domain.SessionInfo
 import com.miunlock.app.domain.UserSettings
 import com.miunlock.app.ui.theme.MiUnlockTheme
 import com.miunlock.app.unlock.UnlockSession
@@ -56,7 +59,14 @@ class ScreensTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val signedIn = UserSettings(credentials = Credentials(serviceToken = "token", deviceId = "device"))
+    private val signedIn = UserSettings(
+        credentials = Credentials(serviceToken = "token", deviceId = "device"),
+        accountRegion = "UA",
+        session = SessionInfo(obtainedAtMs = Instant.parse("2026-12-22T06:00:00Z").toEpochMilli(), renewable = true),
+    )
+    private val checkedAt = Instant.parse("2026-12-22T11:20:05Z").toEpochMilli()
+    private val timing = LinkTiming(checkedAt, listOf(214, 208, 231), advanceMs = 64, clockShiftMs = 12, phoneClockMs = -340)
+    private val canApply = AccountCheck(AccountCheck.Verdict.CAN_APPLY, checkedAt)
     private val session = UnlockSession(
         serviceToken = "token", ssecurity = "secret", userId = "1234567890", deviceId = "wb_0",
         cookies = mapOf("cUserId" to "1"), sid = "unlockApi",
@@ -98,7 +108,7 @@ class ScreensTest {
         conditions: NetworkConditions = NetworkConditions(),
         dispatch: (AppIntent) -> Unit = {},
     ): @Composable () -> Unit =
-        { ApplyScreen(state, dispatch, {}, {}, {}, backgroundReady = true, conditions = conditions) }
+        { ApplyScreen(state, dispatch, {}, {}, {}, backgroundReady = true, conditions = conditions, phone = PhoneFacts("MI", simReady = true)) }
 
     private fun unlock(state: UnlockUiState, onUnlock: () -> Unit = {}): @Composable () -> Unit =
         { UnlockScreenContent(state, {}, {}, {}, onUnlock, {}, {}, {}, {}) }
@@ -141,8 +151,30 @@ class ScreensTest {
             Instant.parse("2026-12-22T16:00:00Z"),
         )
         show(content = apply(AppState(settings = signedIn, snapshot = waiting), NetworkConditions(vpn = true, privateDns = true)))
-        rule.onNodeWithText("Мережа може завадити заявці").assertIsDisplayed()
+        rule.onNodeWithText("Вимкніть VPN", substring = true).assertIsDisplayed()
         shot("apply_obstacles")
+    }
+
+    @Test
+    fun `готовність показує всі умови й поточну затримку`() {
+        show(content = apply(AppState(settings = signedIn, account = canApply, timing = timing)))
+        rule.onNodeWithText("Відомих перешкод немає").assertIsDisplayed()
+        shot("apply_checked")
+        rule.onNodeWithText("Усі умови").performClick()
+        rule.onNodeWithText("Xiaomi дозволяє подати заявку").assertIsDisplayed()
+        shot("apply_readiness")
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("за 64 мс до півночі"))
+        rule.onNodeWithText("208 мс").assertIsDisplayed()
+        shot("apply_delay")
+    }
+
+    @Test
+    fun `непридатний акаунт видно без розкривання`() {
+        val blocked = AccountCheck(AccountCheck.Verdict.BLOCKED, checkedAt, Instant.parse("2027-01-02T16:00:00Z"))
+        show(content = apply(AppState(settings = signedIn.copy(accountRegion = "CN"), account = blocked, timing = timing)))
+        rule.onNodeWithText("Потребує уваги: 2").assertIsDisplayed()
+        rule.onNodeWithText("Заявки призупинено до 02.01.2027 18:00").assertIsDisplayed()
+        shot("apply_not_eligible")
     }
 
     @Test
@@ -327,7 +359,7 @@ class ScreensTest {
     fun `знімки для README трьома мовами`() {
         var language by mutableStateOf("uk")
         var page by mutableStateOf(0)
-        val proxyOff = AppState(settings = signedIn)
+        val proxyOff = AppState(settings = signedIn, account = canApply, timing = timing)
         show {
             CompositionLocalProvider(LocalLanguage provides language) {
                 when (page) {

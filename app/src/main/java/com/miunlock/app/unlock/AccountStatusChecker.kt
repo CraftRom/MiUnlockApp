@@ -5,6 +5,7 @@ import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogLevel
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.data.XiaomiApi
+import com.miunlock.app.domain.AccountCheck
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.StateResult
@@ -36,7 +37,22 @@ data class AccountStatus(
     val needsLogin: Boolean = false,
     /** Кінець блокування, якщо сервер його назвав. */
     val blockedUntil: Instant? = null,
-)
+    /** Акаунту менше 30 днів. */
+    val tooNew: Boolean = false,
+) {
+    fun toCheck(atMs: Long = System.currentTimeMillis()) = AccountCheck(
+        when {
+            granted -> AccountCheck.Verdict.GRANTED
+            canApply -> AccountCheck.Verdict.CAN_APPLY
+            needsLogin -> AccountCheck.Verdict.NEEDS_LOGIN
+            failed -> AccountCheck.Verdict.UNKNOWN
+            tooNew -> AccountCheck.Verdict.TOO_NEW
+            else -> AccountCheck.Verdict.BLOCKED
+        },
+        atMs,
+        blockedUntil,
+    )
+}
 
 /**
  * Проверка заявки по всем доступным источникам.
@@ -59,6 +75,43 @@ class AccountStatusChecker(
                 bbsState = { credentials, proxy -> api.checkState(credentials, proxy) },
                 byToken = { session, saved -> statusCheck.byToken(session, saved) },
             )
+        }
+
+        /** Стан із Mi Community як підсумок перевірки. */
+        fun fromState(state: StateResult): AccountStatus {
+            return when (state.code) {
+                1 -> AccountStatus(
+                    granted = true,
+                    deadline = state.deadline,
+                    source = "bbs",
+                    message = if (state.deadline.isNotBlank()) {
+                        "🎉 ДОЗВІЛ Є! Доступ видано до ${state.deadline}"
+                    } else {
+                        "🎉 ДОЗВІЛ Є — можна розблокувати"
+                    },
+                )
+                2 -> AccountStatus(
+                    canApply = true,
+                    source = "bbs",
+                    message = "📋 Заявку не подано — можна подавати",
+                )
+                3 -> AccountStatus(
+                    source = "bbs",
+                    message = "⛔ Помилка акаунта. Повторіть після ${state.deadline}",
+                    blockedUntil = state.blockedUntil,
+                )
+                4 -> AccountStatus(
+                    source = "bbs",
+                    message = "⛔ Акаунт створено менше 30 днів тому",
+                    tooNew = true,
+                )
+                else -> AccountStatus(
+                    source = "bbs",
+                    message = state.message,
+                    failed = true,
+                    needsLogin = state.message == XiaomiApi.NEEDS_LOGIN,
+                )
+            }
         }
     }
 
@@ -162,38 +215,6 @@ class AccountStatusChecker(
                 failed = true,
             )
         }
-        val state = bbsState(credentials, proxy)
-        return when (state.code) {
-            1 -> AccountStatus(
-                granted = true,
-                deadline = state.deadline,
-                source = "bbs",
-                message = if (state.deadline.isNotBlank()) {
-                    "🎉 ДОЗВІЛ Є! Доступ видано до ${state.deadline}"
-                } else {
-                    "🎉 ДОЗВІЛ Є — можна розблокувати"
-                },
-            )
-            2 -> AccountStatus(
-                canApply = true,
-                source = "bbs",
-                message = "📋 Заявку не подано — можна подавати",
-            )
-            3 -> AccountStatus(
-                source = "bbs",
-                message = "⛔ Помилка акаунта. Повторіть після ${state.deadline}",
-                blockedUntil = state.blockedUntil,
-            )
-            4 -> AccountStatus(
-                source = "bbs",
-                message = "⛔ Акаунт створено менше 30 днів тому",
-            )
-            else -> AccountStatus(
-                source = "bbs",
-                message = state.message,
-                failed = true,
-                needsLogin = state.message == XiaomiApi.NEEDS_LOGIN,
-            )
-        }
+        return fromState(bbsState(credentials, proxy))
     }
 }

@@ -77,6 +77,7 @@ fun ApplyScreen(
     onSettings: () -> Unit,
     backgroundReady: Boolean = rememberBackgroundAccess().isReady,
     conditions: NetworkConditions = rememberNetworkConditions(state.settings.proxy),
+    phone: PhoneFacts = rememberPhoneFacts(),
 ) {
     val context = LocalContext.current
     val language = LocalLanguage.current
@@ -156,8 +157,7 @@ fun ApplyScreen(
         item { ApplyStatus(state) }
         if (state.snapshot.phase == RunPhase.SUCCESS) item { NextStepsCard() }
         if (signedIn && state.snapshot.phase != RunPhase.SUCCESS) {
-            if (!conditions.isGood) item { ConditionsWarning(conditions) }
-            if (!backgroundReady) item { BackgroundWarning(onSettings) }
+            item { ReadinessCard(readiness(state, conditions, backgroundReady, phone), LocalNow.current(), running, onSettings) }
         }
         state.settings.lastAnswer?.takeIf { state.snapshot.phase !in ANSWER_IN_STATUS }?.let { item { LastAnswerCard(it) } }
         if (state.snapshot.phase != RunPhase.SUCCESS && (ACCOUNT_ERROR in state.snapshot.message || ACCOUNT_ERROR in state.settings.lastAnswer?.message.orEmpty())) {
@@ -165,8 +165,7 @@ fun ApplyScreen(
         }
         item { QuotaCard() }
         if (signedIn) item { AccountCard(state.hasDeviceToken, canChange = !running || state.snapshot.phase == RunPhase.WAITING, onLogin = signIn) }
-        // Під час очікування ці значення вже зафіксовано — змінювати нічого.
-        if (!running) item { TimingCard(state, dispatch) }
+        if (signedIn && state.snapshot.phase != RunPhase.SUCCESS) item { TimingCard(state, dispatch) }
         item {
             ExpandableCard(tr("Якщо відповідь — «спробуйте завтра»", "If the answer is “try tomorrow”", "如果提示“请明天再试”")) {
                 RetryLaterText()
@@ -204,27 +203,6 @@ private fun rememberNetworkConditions(proxy: ProxySettings): NetworkConditions {
     return conditions
 }
 
-/** Лише те, що справді заважає зараз; коли все гаразд, картки немає. */
-@Composable
-private fun ConditionsWarning(conditions: NetworkConditions) {
-    StatusBanner(
-        Tone.WARNING,
-        tr("Мережа може завадити заявці", "The network may spoil the application", "当前网络可能影响申请"),
-    ) {
-        val problems = listOfNotNull(
-            tr("Немає інтернету: увімкніть його до надсилання.", "No internet: turn it on before sending.", "没有网络：请在提交前联网。")
-                .takeIf { conditions.offline },
-            tr("Вимкніть VPN: через нього Xiaomi відповідає помилкою акаунта.", "Turn off the VPN: it makes Xiaomi answer with an account error.", "请关闭 VPN：否则小米可能返回账号错误。")
-                .takeIf { conditions.vpn },
-            tr("Поверніть приватний DNS у режим «Автоматично».", "Set Private DNS back to “Automatic”.", "请将私人 DNS 改回“自动”。")
-                .takeIf { conditions.privateDns },
-            tr("Вимкніть проксі, якщо без нього Xiaomi доступна.", "Turn off the proxy if Xiaomi is reachable without it.", "如可直连小米，请关闭代理。")
-                .takeIf { conditions.proxy },
-        )
-        problems.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-    }
-}
-
 /** Дозвіл ще треба застосувати до телефона, і тут легко згаяти відлік. */
 @Composable
 private fun NextStepsCard() {
@@ -253,26 +231,6 @@ private fun NextStepsCard() {
                 ),
             ),
         )
-    }
-}
-
-@Composable
-private fun BackgroundWarning(onSettings: () -> Unit) {
-    StatusBanner(
-        Tone.WARNING,
-        tr("Телефон може зупинити очікування", "The phone may stop the wait", "手机可能会中止等待"),
-    ) {
-        Text(
-            tr(
-                "Дозвольте роботу у фоні, щоб заявка пішла вчасно.",
-                "Allow background work so the application is sent on time.",
-                "请允许后台运行，以便准时提交申请。",
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        TextButton(onClick = onSettings, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) {
-            Text(tr("Налаштувати", "Set up", "去设置"))
-        }
     }
 }
 
@@ -450,7 +408,28 @@ private fun AccountCard(hasDeviceToken: Boolean, canChange: Boolean, onLogin: ()
 @Composable
 private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit) {
     val settings = state.settings
-    SectionCard(tr("Момент надсилання", "Send timing", "发送时机")) {
+    val running = state.snapshot.phase.isRunning
+    SectionCard(tr("Момент надсилання", "Send timing", "发送时机"), trailing = {
+        // Перед самою північчю службі не заважаємо: вона вже міряє сама.
+        val left = state.snapshot.target?.let { Duration.between(LocalNow.current(), it) }
+        if (state.snapshot.phase == RunPhase.WAITING && left != null && left > QUIET_BEFORE) {
+            TextButton(onClick = { dispatch(AppIntent.CheckNow) }, enabled = !state.isBusy) {
+                Text(tr("Оновити", "Refresh", "刷新"))
+            }
+        }
+    }) {
+        LiveDelay(state.timing, settings.delayMs.takeIf { !settings.autoDelay })
+        // Під час очікування спосіб уже вибрано.
+        if (running) {
+            BodyText(
+                tr(
+                    "За 4, 3 і 2 хвилини до півночі та перед самим надсиланням затримка вимірюється знову.",
+                    "The delay is measured again 4, 3 and 2 minutes before midnight and right before sending.",
+                    "零点前 4、3、2 分钟及发送前会重新测量延迟。",
+                ),
+            )
+            return@SectionCard
+        }
         SwitchRow(
             title = tr("Розраховувати автоматично", "Calculate automatically", "自动计算"),
             supporting = tr(
@@ -547,6 +526,9 @@ private fun phaseTitle(phase: RunPhase) = when (phase) {
 }
 
 private const val DELAY_STEP = 10f
+
+/** Останні хвилини перед північчю належать службі. */
+private val QUIET_BEFORE: Duration = Duration.ofMinutes(10)
 private const val ACCOUNT_ERROR = "Помилка акаунта"
 
 /** Звичайне очікування; інший текст (наприклад, «Повторю завтра») показуємо як є. */

@@ -23,9 +23,11 @@ import com.miunlock.app.data.LogTag
 import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.data.NightQuota
 import com.miunlock.app.data.XiaomiApi
+import com.miunlock.app.data.linkTiming
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.FollowUp
 import com.miunlock.app.domain.LastAnswer
+import com.miunlock.app.domain.LinkTiming
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.ServiceSnapshot
 import com.miunlock.app.domain.SubmitTiming
@@ -290,8 +292,35 @@ class UnlockService : Service() {
         return night
     }
 
+    /**
+     * Продовжує сесію завчасно, доки є запас часу. Окрема задача з межею:
+     * мережевий виклик не переривається, а північ не чекатиме.
+     */
+    private suspend fun keepSessionAlive(midnight: Instant) {
+        if (refusal?.isRefusedAt(midnight) == true) return
+        val renewal = scope.async {
+            container.communitySession.renewIfAging(midnight.toEpochMilli())
+            container.communitySession.learnRegion()
+        }
+        withTimeoutOrNull(RENEW_TIMEOUT_MS) { runCatching { renewal.await() } }
+        renewal.cancel()
+    }
+
+    /** Замір для екрана й запасу: поточна затримка до Xiaomi і випередження, що з неї виходить. */
+    private suspend fun measureLink(clock: ClockAnchor): LinkTiming? {
+        val settings = container.settingsStore.current()
+        val rtts = container.api.roundTrips(settings.proxy, samples = LIVE_SAMPLES)
+        if (rtts.isEmpty()) return null
+        return linkTiming(rtts, SubmitTiming.advanceFor(rtts.min(), container.settingsStore.landingMs()), clock)
+            .also {
+                container.timing.value = it
+                DebugLog.add("Затримка зараз: RTT ${it.rttMs} мс (розкид ${it.jitterMs}), випередження ${it.advanceMs} мс")
+            }
+    }
+
     private suspend fun checkBefore(midnight: Instant): AccountStatus {
         publish(RunPhase.CHECKING, "Перевіряю стан акаунта…", midnight)
+        keepSessionAlive(midnight)
         val status = statusBeforeWait(container.settingsStore.current())
         // Перевірка не вдалася, а блокування ще триває: заявка наосліп могла б його подовжити.
         if (status.failed) return refusal?.takeIf { it.isRefusedAt(midnight) } ?: status
@@ -376,6 +405,7 @@ class UnlockService : Service() {
         preflightDone = leftMs <= WakeGuard.PREFLIGHT_MS + AWAKE_SLACK_MS
         val exact = WakeGuard.arm(this, leftMs)
         if (known != null) publishWaiting(known, midnight) else publish(RunPhase.WAITING, WAITING_MESSAGE, midnight)
+        if (leftMs > RECHECK_SECONDS * 1_000) measureLink(clock)
         if (exact && leftMs > WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) letSleep()
 
         var status = known
@@ -385,6 +415,7 @@ class UnlockService : Service() {
             status = checkBefore(midnight)
             if (status.granted) return finishGranted(status)
             publishWaiting(status, midnight)
+            measureLink(clock)
             preflightDone = true
             if (exact) letSleep()
         }
@@ -404,6 +435,14 @@ class UnlockService : Service() {
             publish(RunPhase.ERROR, status.message)
             showResult(false, status.message)
             return null
+        }
+
+        // Останні хвилини: затримка змінюється, тож стежимо за нею до самого надсилання.
+        var recent: LinkTiming? = null
+        for (seconds in LIVE_SECONDS) {
+            if (clock.nanosUntil(midnight) <= seconds * NANOS_IN_SECOND) continue
+            waitUntil(clock, midnight.minusSeconds(seconds), midnight)
+            recent = measureLink(clock) ?: recent
         }
 
         // Кварц телефона за часы ожидания уходит на сотни миллисекунд, поэтому
@@ -432,7 +471,9 @@ class UnlockService : Service() {
         val backup = scope.async {
             container.api.warmUp(settings.proxy, samples = 1, timeoutMs = 3_000, lane = XiaomiApi.BACKUP_LANE)
         }
-        val rtt = container.api.warmUp(settings.proxy, timeoutMs = 1_200)
+        val rtts = container.api.roundTrips(settings.proxy, timeoutMs = 1_200)
+        // Останній замір міг не вдатися: значення хвилинної давнини точніше за типове.
+        val rtt = rtts.minOrNull() ?: recent?.rttMs
         withTimeoutOrNull(1_000) { backup.await() }
         val landing = container.settingsStore.landingMs()
         val advance = when {
@@ -441,6 +482,7 @@ class UnlockService : Service() {
             else -> SubmitTiming.DEFAULT_ADVANCE_MS
         } + serverShift - if (settings.autoDelay && status?.isRefused == true) BLOCK_END_MARGIN_MS else 0
         val target = midnight.minusMillis(advance.toLong())
+        rtts.ifEmpty { recent?.samplesMs }?.let { container.timing.value = linkTiming(it, advance, clock).copy(clockShiftMs = serverShift) }
         DebugLog.add("Випередження: $advance мс (${if (settings.autoDelay) "авто, прихід через $landing мс після півночі, поправка годинника $serverShift мс" else "вручну"})")
         // Людина могла ввійти знову вже після останньої перевірки.
         val credentials = container.settingsStore.current().credentials
@@ -641,11 +683,12 @@ class UnlockService : Service() {
         val status = retryNetwork(attempts) {
             checker.check(settings.credentials, settings.proxy, session, usable)
         }
+        container.account.value = status.toCheck()
         if (!status.needsLogin || !container.communitySession.renew()) return status
         val renewed = container.settingsStore.current()
         return retryNetwork(attempts) {
             checker.check(renewed.credentials, renewed.proxy, session, usable)
-        }
+        }.also { container.account.value = it.toCheck() }
     }
 
     private suspend fun <T> retryNetwork(attempts: Int, block: suspend () -> T): T {
@@ -1022,6 +1065,11 @@ class UnlockService : Service() {
         private const val NANOS_IN_SECOND = 1_000_000_000L
         private const val RECHECK_SECONDS = 300L
         private const val RESYNC_SECONDS = 60L
+
+        /** За скільки до півночі міряємо затримку: щохвилини, доки не почнеться підготовка. */
+        private val LIVE_SECONDS = listOf(240L, 180L, 120L)
+        private const val LIVE_SAMPLES = 3
+        private const val RENEW_TIMEOUT_MS = 60_000L
         private const val RESYNC_TIMEOUT_MS = 20_000L
         private const val SERVER_CLOCK_SECONDS = 38L
         private const val SERVER_CLOCK_TIMEOUT_MS = 25_000L

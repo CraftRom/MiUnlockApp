@@ -8,8 +8,10 @@ import com.miunlock.app.MiUnlockApp
 import com.miunlock.app.data.ClockAnchor
 import com.miunlock.app.data.TimeSync
 import com.miunlock.app.data.XiaomiApi
+import com.miunlock.app.domain.AccountCheck
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.RunPhase
+import com.miunlock.app.domain.SubmitTiming
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
@@ -218,6 +220,19 @@ class SubmissionCycleTest {
         assertTrue("${phase.phase} ${phase.message}", await(20) { waitingForNextDay() })
         assertEquals(0, arrivals.size)
         assertTrue(runBlocking { store.isArmed() })
+    }
+
+    @Test
+    fun `за хвилини до подачі затримка вимірюється й видна`() {
+        app.container.timing.value = null
+        app.container.account.value = null
+        startBefore(122)
+        assertTrue("${phase.phase} ${phase.message}", await(15) { app.container.timing.value != null })
+        val timing = app.container.timing.value!!
+        assertEquals(3, timing.samplesMs.size)
+        assertEquals(SubmitTiming.advanceFor(timing.rttMs, 40), timing.advanceMs)
+        assertEquals(AccountCheck.Verdict.CAN_APPLY, app.container.account.value?.verdict)
+        assertEquals(0, arrivals.size)
     }
 
     @Test

@@ -39,8 +39,9 @@ Unlock mode:
 Application mode:
 
 - Sign in with a Xiaomi Account directly in the app; QR sign-in for the request mode, code sign-in for the unlock mode.
-- Check whether the account is ready for an unlock application.
-- Measure Xiaomi API response time during the check and automatically set a recommended request advance.
+- “Readiness to apply” card: account status and region, session, network (VPN, private DNS, proxy), delay, exact time, background work, firmware and SIM. Conditions the app cannot see are listed separately.
+- The Xiaomi session is renewed without a password an hour before sending if it may not last until midnight; the old token is replaced only by a verified new one.
+- Automatic request advance from the measured delay to Xiaomi. The delay is measured again 4, 3 and 2 minutes before midnight and right before sending, and the current value is shown on screen.
 - Wait for the right time and send the application automatically.
 - Retry every day until Xiaomi grants the permission (can be turned off).
 - If the application was not considered because of a server failure, a dropped connection or an expired session, check the account status and send it again the same night, but the server never receives more than three applications a night.

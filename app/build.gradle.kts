@@ -126,7 +126,6 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(platform(libs.androidx.compose.bom))
@@ -142,8 +141,7 @@ chaquopy {
     defaultConfig {
         version = "3.11"
         pip {
-            install("requests")
-            install("qrcode[pil]")
+            install("-r", "requirements.txt")
         }
     }
 }

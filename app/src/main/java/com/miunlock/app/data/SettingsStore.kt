@@ -1,6 +1,7 @@
 package com.miunlock.app.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -12,6 +13,7 @@ import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.LastAnswer
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
+import com.miunlock.app.domain.SessionInfo
 import com.miunlock.app.domain.SubmitTiming
 import com.miunlock.app.domain.UserSettings
 import com.miunlock.app.domain.supportedLanguage
@@ -55,6 +57,9 @@ class SettingsStore(private val context: Context) {
         val loginCookies = stringPreferencesKey("login_cookies")
         /** Токен, разом із яким отримано [loginCookies]: чужі cookies не підставляємо. */
         val loginToken = stringPreferencesKey("login_token")
+        val loginAt = longPreferencesKey("login_token_at")
+        val loginExpires = longPreferencesKey("login_token_expires")
+        val accountRegion = stringPreferencesKey("account_region")
         val landingMs = intPreferencesKey("landing_ms")
         val answerAt = longPreferencesKey("last_answer_at")
         val answerText = stringPreferencesKey("last_answer_text")
@@ -73,6 +78,8 @@ class SettingsStore(private val context: Context) {
             username = p[Keys.proxyUsername].orEmpty(),
             password = p[Keys.proxyPassword].orEmpty(),
         )
+        // Вік і регіон належать саме тому токену, з яким їх отримали.
+        val ownLogin = p[Keys.loginToken] != null && p[Keys.loginToken] == p[Keys.token]
         return UserSettings(
             credentials = Credentials(
                 serviceToken = p[Keys.token].orEmpty(),
@@ -97,6 +104,8 @@ class SettingsStore(private val context: Context) {
             lastAnswer = p[Keys.answerAt]?.let {
                 LastAnswer(it, p[Keys.answerText].orEmpty(), p[Keys.answerUnexplained] ?: false)
             },
+            accountRegion = p[Keys.accountRegion].orEmpty().takeIf { ownLogin }.orEmpty(),
+            session = if (ownLogin) SessionInfo(p[Keys.loginAt], p[Keys.loginExpires], renewable = true) else SessionInfo(),
             vibration = p[Keys.vibration] ?: true,
             statusNotifications = p[Keys.statusNotifications] ?: true,
             language = supportedLanguage(p[Keys.language]),
@@ -166,21 +175,34 @@ class SettingsStore(private val context: Context) {
         }.getOrDefault(emptyMap())
     }
 
-    suspend fun saveLoginCookies(token: String, cookies: Map<String, String>) {
+    suspend fun saveLoginCookies(token: String, cookies: Map<String, String>, region: String = "", expiresAtMs: Long? = null) {
         context.dataStore.edit {
             it[Keys.loginToken] = token.trim()
+            it[Keys.accountRegion] = region
+            it.stampToken(expiresAtMs)
             it[Keys.loginCookies] = JSONObject(cookies as Map<*, *>).toString()
         }
     }
 
+    private fun MutablePreferences.stampToken(expiresAtMs: Long?) {
+        this[Keys.loginAt] = System.currentTimeMillis()
+        if (expiresAtMs == null) remove(Keys.loginExpires) else this[Keys.loginExpires] = expiresAtMs
+    }
+
+    /** Регіон іншого акаунта не записуємо: [token] міг змінитися, поки його питали. */
+    suspend fun setAccountRegion(token: String, region: String) {
+        context.dataStore.edit { if (it[Keys.loginToken] == token) it[Keys.accountRegion] = region }
+    }
+
     /** @return false, якщо поточний токен уже не [old]. */
-    suspend fun replaceToken(old: String, new: String): Boolean {
+    suspend fun replaceToken(old: String, new: String, expiresAtMs: Long? = null): Boolean {
         var replaced = false
         context.dataStore.edit {
             replaced = it[Keys.token] == old
             if (replaced) {
                 it[Keys.token] = new.trim()
                 it[Keys.loginToken] = new.trim()
+                it.stampToken(expiresAtMs)
             }
         }
         return replaced
