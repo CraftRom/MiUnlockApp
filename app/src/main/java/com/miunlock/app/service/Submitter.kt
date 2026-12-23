@@ -7,10 +7,13 @@ import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.ProxySettings
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -39,10 +42,38 @@ internal class Submitter(private val api: XiaomiApi, private val retryForMs: Lon
 
         DebugLog.warn(LogTag.API, "основна заявка без відповіді — надсилаю запасним з’єднанням")
         val second = async(Dispatchers.IO) { runCatching { api.executeApply(spare) } }
-        val answers = listOf(first.await(), second.await())
-        answers.filter { it.isFailure }.forEach { DebugLog.warn(LogTag.API, "заявка не дійшла: ${it.exceptionOrNull()?.message}") }
-        ApplyResult.best(answers.mapNotNull { it.getOrNull() }) ?: retrySend(primary)
+        val backup = second.await().onFailure(::logLost).getOrNull()
+        if (backup != null) {
+            // Дозвіл уже є — на завмерле з’єднання не чекаємо.
+            if (backup.successful) primary.cancel()
+            return@coroutineScope ApplyResult.best(listOfNotNull(first.await().getOrNull(), backup)) ?: backup
+        }
+        retryBeside(first, primary, spare)
     }
+
+    /**
+     * Запасна не дійшла, а основна могла й завмерти: її тайм-аут триває довше,
+     * ніж живе квота, тож повторюємо, не чекаючи на нього.
+     */
+    private suspend fun retryBeside(first: Deferred<Result<ApplyResult>>, primary: Call, spare: Call): ApplyResult = coroutineScope {
+        val running = AtomicReference<Call>()
+        val retry = async { runCatching { retrySend(spare, primary, running = running) } }
+        val answered = select {
+            first.onAwait { it.onFailure(::logLost).getOrNull() }
+            retry.onAwait { null }
+        }
+        if (answered != null) {
+            retry.cancel()
+            running.get()?.cancel()
+            return@coroutineScope answered
+        }
+        val result = retry.await()
+        // «Зачекайте» на повтор означає, що розглядають саме основну: вирок прийде за нею.
+        if (result.getOrNull()?.needsStateCheck != true) primary.cancel()
+        ApplyResult.best(listOfNotNull(first.await().getOrNull(), result.getOrNull())) ?: result.getOrThrow()
+    }
+
+    private fun logLost(error: Throwable) = DebugLog.warn(LogTag.API, "заявка не дійшла: ${error.message}")
 
     private fun fire(call: Call, leftNanos: () -> Long): Result<ApplyResult> {
         val priority = Process.getThreadPriority(Process.myTid())
@@ -71,12 +102,15 @@ internal class Submitter(private val api: XiaomiApi, private val retryForMs: Lon
      * розійшлася. Паузи ростуть: короткий збій мережі не коштує заявки, а
      * перевантажений сервер не отримує шквалу запитів.
      */
-    private suspend fun retrySend(call: Call): ApplyResult {
+    private suspend fun retrySend(vararg calls: Call, running: AtomicReference<Call> = AtomicReference()): ApplyResult {
         val started = System.nanoTime()
         var pause = FIRST_PAUSE_MS
+        var index = 0
         while (true) {
             delay(pause)
-            val attempt = withContext(Dispatchers.IO) { runCatching { api.executeApply(call.clone()) } }
+            // З’єднання чергуються: одне з них може бути мертвим.
+            val call = calls[index++ % calls.size].clone().also(running::set)
+            val attempt = withContext(Dispatchers.IO) { runCatching { api.executeApply(call) } }
             attempt.onSuccess { return it }
             val error = attempt.exceptionOrNull() ?: IllegalStateException("Мережева помилка")
             DebugLog.warn(LogTag.API, "повтор не вдався: ${error.message}")
