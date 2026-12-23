@@ -15,12 +15,11 @@ import com.miunlock.app.unlock.UnlockSession
  */
 object AuthDump {
 
-    /** Токен устройства — не секрет аккаунта: без него статус не спросить. */
     fun forApply(credentials: Credentials, proxy: ProxySettings): String = buildString {
         appendLine("apply.token=${masked(credentials.serviceToken)}")
-        appendLine("apply.deviceId=${credentials.deviceId}")
+        appendLine("apply.deviceId=${LogPrivacy.tail(credentials.deviceId)}")
         appendLine("apply.version=${credentials.versionName}/${credentials.versionCode}")
-        appendLine("apply.uid=${credentials.userId}")
+        appendLine("apply.uid=${LogPrivacy.tail(credentials.userId)}")
         appendLine("apply.proxy=${proxy.describe()}")
     }.trimEnd()
 
@@ -30,16 +29,16 @@ object AuthDump {
         proxy: ProxySettings,
     ): String = buildString {
         appendLine("unlock.sid=${session.sid}")
-        appendLine("unlock.userId=${session.userId}")
-        appendLine("unlock.deviceId=${session.deviceId}")
+        appendLine("unlock.userId=${LogPrivacy.tail(session.userId)}")
+        appendLine("unlock.deviceId=${LogPrivacy.tail(session.deviceId)}")
         appendLine("unlock.ssecurity=${masked(session.ssecurity)}")
         appendLine("unlock.zone=${session.zone}")
         appendLine("unlock.stsDomain=${session.stsDomain}")
         appendLine("unlock.cookies=${namedCookies(session)}")
         if (saved != null) {
             appendLine("device.product=${saved.product}")
-            appendLine("device.token=${saved.token}")
-            appendLine("device.uid=${saved.uid}")
+            appendLine("device.token=${masked(saved.token)}")
+            appendLine("device.uid=${LogPrivacy.tail(saved.uid)}")
         }
         appendLine("unlock.proxy=${proxy.describe()}")
     }.trimEnd()
@@ -61,5 +60,5 @@ object AuthDump {
     }
 
     private fun ProxySettings.describe(): String =
-        if (type == com.miunlock.app.domain.ProxyType.NONE) "none" else "$type $host:$port"
+        if (type == com.miunlock.app.domain.ProxyType.NONE) "none" else "$type"
 }

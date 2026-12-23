@@ -1,5 +1,6 @@
 package com.miunlock.app.unlock
 
+import java.time.Instant
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogLevel
 import com.miunlock.app.data.LogTag
@@ -33,6 +34,8 @@ data class AccountStatus(
     val failed: Boolean = false,
     /** Сесія Mi Community скінчилася: без нового входу заявка не пройде. */
     val needsLogin: Boolean = false,
+    /** Кінець блокування, якщо сервер його назвав. */
+    val blockedUntil: Instant? = null,
 )
 
 /**
@@ -179,6 +182,7 @@ class AccountStatusChecker(
             3 -> AccountStatus(
                 source = "bbs",
                 message = "⛔ Помилка акаунта. Повторіть після ${state.deadline}",
+                blockedUntil = state.blockedUntil,
             )
             4 -> AccountStatus(
                 source = "bbs",

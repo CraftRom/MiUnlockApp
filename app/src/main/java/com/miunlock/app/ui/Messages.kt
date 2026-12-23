@@ -60,6 +60,8 @@ internal fun localizedMessage(message: String, language: String): String {
             "Check failed: ${message.removePrefix("Помилка перевірки: ")}"
         message.startsWith("Помилка проксі: ") ->
             "Proxy error: ${message.removePrefix("Помилка проксі: ")}"
+        message.startsWith("Подам знову, коли мине блокування. ") ->
+            "Will apply again once the block ends. ${localizedMessage(message.removePrefix("Подам знову, коли мине блокування. "), "en")}"
         message.startsWith("Повторю завтра. ") ->
             "Will retry tomorrow. ${localizedMessage(message.removePrefix("Повторю завтра. "), "en")}"
         message.startsWith("До надсилання: ") ->
@@ -163,6 +165,8 @@ private fun localizedMessageZh(message: String): String {
             "检查失败：${message.removePrefix("Помилка перевірки: ")}"
         message.startsWith("Помилка проксі: ") ->
             "代理错误：${message.removePrefix("Помилка проксі: ")}"
+        message.startsWith("Подам знову, коли мине блокування. ") ->
+            "限制解除后将再次申请。${localizedMessageZh(message.removePrefix("Подам знову, коли мине блокування. "))}"
         message.startsWith("Повторю завтра. ") ->
             "明天将再次尝试。${localizedMessageZh(message.removePrefix("Повторю завтра. "))}"
         message.startsWith("До надсилання: ") ->

@@ -6,10 +6,12 @@ import com.miunlock.app.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /** Важность события. В экспорте обозначается одной буквой: T, I, W, E. */
 enum class LogLevel(val letter: Char) {
@@ -50,10 +52,32 @@ object DebugLog {
     private const val MAX_CHARS = 300_000
 
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
+    private val dayFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val dayTimeFormat = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss.SSS")
     private val stampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
     private val _events = MutableStateFlow<List<DebugEvent>>(emptyList())
     val events = _events.asStateFlow()
+
+    /** Один потік: порядок рядків на диску той самий, а подача заявки диска не чекає. */
+    private val disk = Executors.newSingleThreadExecutor { task -> Thread(task, "log-file").apply { isDaemon = true } }
+
+    @Volatile
+    private var file: LogFile? = null
+
+    /** Повертає записи попередніх запусків і далі зберігає нові. */
+    fun attach(target: File) {
+        val opened = LogFile(target)
+        onDisk {
+            val earlier = opened.read()
+            if (earlier.isNotEmpty()) _events.update { trim(earlier + it) }
+        }
+        file = opened
+    }
+
+    private fun onDisk(action: () -> Unit) = disk.execute {
+        runCatching(action).onFailure { Log.w(TAG, "журнал не збережено: ${it.message}") }
+    }
 
     /** Что сейчас открыто: нужно в шапке лога, чтобы понять, о каком режиме речь. */
     @Volatile
@@ -63,11 +87,7 @@ object DebugLog {
     @Volatile
     private var uiLanguage: String = "uk"
 
-    /**
-     * Данные сессии для воспроизведения запросов вне телефона.
-     * Заполняются перед каждым обращением к серверу и попадают в экспорт:
-     * по ним запрос повторяется один в один, без переспрашивания человека.
-     */
+    /** Склад сесії без секретів: чи повна вона й чи той це акаунт. Потрапляє в експорт. */
     @Volatile
     private var authDump: String = ""
 
@@ -86,13 +106,11 @@ object DebugLog {
     fun add(message: String) = add(LogLevel.INFO, LogTag.APP, message)
 
     fun add(level: LogLevel, tag: LogTag, message: String) {
+        val event = DebugEvent(Instant.now(), level, tag, LogPrivacy.clean(message))
         // update атомарен: пишут сетевые потоки, USB-поток и UI одновременно.
-        _events.update { current ->
-            val next = current + DebugEvent(Instant.now(), level, tag, message)
-            val trimmed = if (next.size > MAX_EVENTS) next.takeLast(MAX_EVENTS) else next
-            dropBySize(trimmed)
-        }
-        val line = "[${tag.label}] $message"
+        _events.update { trim(it + event) }
+        file?.let { target -> onDisk { target.append(event) } }
+        val line = "[${tag.label}] ${event.message}"
         when (level) {
             LogLevel.ERROR -> Log.e(TAG, line)
             LogLevel.WARN -> Log.w(TAG, line)
@@ -107,6 +125,7 @@ object DebugLog {
 
     fun clear() {
         _events.value = emptyList()
+        file?.let { target -> onDisk { target.delete() } }
         Log.i(TAG, "Журнал очищено")
     }
 
@@ -148,15 +167,24 @@ object DebugLog {
             appendLine("--- end auth dump ---")
         }
         appendLine("--- events ---")
-        events.forEach { event ->
+        val days = events.map { it.time.atZone(zone).toLocalDate() }
+        // Записи за кілька діб: без дати ночі не відрізнити одну від одної.
+        val severalDays = days.distinct().size > 1
+        events.forEachIndexed { index, event ->
+            if (severalDays && (index == 0 || days[index] != days[index - 1])) appendLine("--- ${days[index].format(dayFormat)} ---")
             val time = event.time.atZone(zone).format(timeFormat)
             appendLine("$time ${event.level.letter} ${event.tag.label.padEnd(4)} ${event.message}")
         }
     }
 
     /** Время события для отрисовки в консоли. */
-    fun formatTime(event: DebugEvent): String =
-        event.time.atZone(ZoneId.systemDefault()).format(timeFormat)
+    fun formatTime(event: DebugEvent, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val time = event.time.atZone(zone)
+        return time.format(if (time.toLocalDate() == now.atZone(zone).toLocalDate()) timeFormat else dayTimeFormat)
+    }
+
+    private fun trim(events: List<DebugEvent>): List<DebugEvent> =
+        dropBySize(if (events.size > MAX_EVENTS) events.takeLast(MAX_EVENTS) else events)
 
     /** Режет старые события, если лог перевалил за лимит по символам. */
     private fun dropBySize(events: List<DebugEvent>): List<DebugEvent> {

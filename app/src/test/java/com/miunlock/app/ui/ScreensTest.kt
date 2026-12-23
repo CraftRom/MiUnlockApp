@@ -202,6 +202,17 @@ class ScreensTest {
     }
 
     @Test
+    fun `помилка акаунта має пояснення, а не «це ще не відмова»`() {
+        val message = "Помилка акаунта. Повторіть після 03.01.2027 (GMT+8)"
+        val waiting = ServiceSnapshot(RunPhase.WAITING, "Наступну квоту пропускаю. ⛔ $message", Instant.parse("2027-01-02T16:00:00Z"))
+        val answer = LastAnswer(Instant.parse("2026-12-23T16:00:02Z").toEpochMilli(), message)
+        show(content = apply(AppState(settings = signedIn.copy(lastAnswer = answer), snapshot = waiting)))
+        rule.onNodeWithText("Це ще не відмова").assertDoesNotExist()
+        rule.onNodeWithText("Що означає «помилка акаунта»").performClick()
+        shot("apply_account_error")
+    }
+
+    @Test
     fun `місцевий і пекінський час стоять поруч`() {
         show(content = apply(AppState(settings = signedIn)))
         rule.onNode(hasScrollAction()).performScrollToNode(hasText("19:24:12"))

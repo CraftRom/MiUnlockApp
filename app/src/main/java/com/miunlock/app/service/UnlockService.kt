@@ -21,6 +21,7 @@ import com.miunlock.app.data.ClockAnchor
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.data.NetworkConditions
+import com.miunlock.app.data.NightQuota
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.FollowUp
@@ -73,6 +74,12 @@ class UnlockService : Service() {
     @Volatile private var waitingFor: Instant? = null
     @Volatile private var preflightDone = false
     private var lastObstacle: String? = null
+
+    /** Остання пряма відмова сервера: її не скасовує перевірка, що не вдалася. */
+    @Volatile private var refusal: AccountStatus? = null
+
+    /** Північ, коли заявка справді піде: під час блокування вона пізніша за найближчу. */
+    @Volatile private var plannedFor: Instant? = null
     private var vibrationEnabled: Boolean = true
     private var statusNotificationsEnabled: Boolean = true
     private var language: String = defaultLanguage()
@@ -153,6 +160,7 @@ class UnlockService : Service() {
                     letSleep()
                     waitingClock = null
                     waitingFor = null
+                    plannedFor = null
                     if (!checkOnly && !keepPlanned) disarm()
                     withContext(Dispatchers.Main) { finishWork(job) }
                 }
@@ -231,7 +239,7 @@ class UnlockService : Service() {
             return
         }
         // Немає зв’язку зараз — не причина скасовувати подачу, до якої ще години.
-        if (status.isRefused && !settings.repeatDaily) {
+        if (status.isRefusedAt(SubmitTiming.nextMidnight(Instant.now())) && !settings.repeatDaily) {
             publish(RunPhase.ERROR, statusMessage)
             showResult(false, statusMessage)
             return
@@ -240,16 +248,20 @@ class UnlockService : Service() {
         // Після нового входу попередження «увійдіть знову» вже неправдиве.
         val signIns = scope.launch {
             container.settingsStore.settings.map { it.credentials.serviceToken }.distinctUntilChanged().drop(1).collect {
-                if (_snapshot.value.phase == RunPhase.WAITING) publish(RunPhase.WAITING, WAITING_MESSAGE)
+                // Відмова могла стосуватися іншого акаунта; новий перевіримо перед подачею.
+                refusal = null
+                plannedFor = waitingFor
+                if (_snapshot.value.phase == RunPhase.WAITING) publish(RunPhase.WAITING, WAITING_MESSAGE, waitingFor)
             }
         }
         try {
+            refusal = status.takeIf { it.isRefused }
             var known: AccountStatus? = status
             var midnight: Instant? = null
             if (missed != null) {
                 if (status.canApply && System.currentTimeMillis() - missed < LATE_WINDOW_MS) {
                     midnight = submitLate() ?: return
-                    known = null
+                    known = refusal
                 } else {
                     reportMissedWindow(missed)
                 }
@@ -257,7 +269,7 @@ class UnlockService : Service() {
             while (true) {
                 resultShown = false
                 midnight = submitAtMidnight(known, previous = midnight) ?: return
-                known = null
+                known = refusal
             }
         } finally {
             signIns.cancel()
@@ -267,12 +279,32 @@ class UnlockService : Service() {
     /** Сервер прямо відмовив: блокування акаунта або йому ще немає 30 днів. */
     private val AccountStatus.isRefused get() = !granted && !canApply && !failed
 
+    /** Чи діятиме відмова опівночі: блокування часто закінчується рівно тоді, коли відкривається квота. */
+    private fun AccountStatus.isRefusedAt(midnight: Instant) =
+        isRefused && blockedUntil?.isAfter(midnight) != false
+
+    private fun firstMidnightAfterBlock(status: AccountStatus?, midnight: Instant): Instant {
+        val end = status?.blockedUntil?.takeIf { status.isRefusedAt(midnight) } ?: return midnight
+        var night = midnight
+        while (night.isBefore(end)) night = SubmitTiming.nextMidnight(night, night)
+        return night
+    }
+
+    private suspend fun checkBefore(midnight: Instant): AccountStatus {
+        publish(RunPhase.CHECKING, "Перевіряю стан акаунта…", midnight)
+        val status = statusBeforeWait(container.settingsStore.current())
+        // Перевірка не вдалася, а блокування ще триває: заявка наосліп могла б його подовжити.
+        if (status.failed) return refusal?.takeIf { it.isRefusedAt(midnight) } ?: status
+        refusal = status.takeIf { it.isRefused }
+        return status
+    }
+
     /** Що завадить подачі й що людина може виправити; null — усе гаразд. */
-    private suspend fun obstacle(status: AccountStatus): String? {
+    private suspend fun obstacle(status: AccountStatus, midnight: Instant): String? {
         val conditions = NetworkConditions.read(this, container.settingsStore.current().proxy)
         DebugLog.add("Умови подачі: $conditions, сесія ${if (status.needsLogin) "скінчилася" else "без зауважень"}")
         return when {
-            status.isRefused -> "Наступну квоту пропускаю. ${status.message}"
+            status.isRefusedAt(midnight) -> "Наступну квоту пропускаю. ${status.message}"
             status.needsLogin -> "Сесія Xiaomi закінчилася. Увійдіть знову до надсилання, інакше заявку не розглянуть."
             conditions.offline -> "Немає інтернету. Увімкніть мережу до надсилання."
             conditions.vpn || conditions.privateDns ->
@@ -282,12 +314,14 @@ class UnlockService : Service() {
     }
 
     private suspend fun publishWaiting(status: AccountStatus, midnight: Instant) {
-        val obstacle = obstacle(status)
+        val obstacle = obstacle(status, midnight)
         // Сповіщення зі звуком: до півночі ще є час усе виправити.
         // Блокування триває тижнями й виправити його не можна — досить сказати один раз.
         if (obstacle != null && !(status.isRefused && obstacle == lastObstacle)) showResult(false, obstacle, final = false)
         lastObstacle = obstacle
-        publish(RunPhase.WAITING, obstacle ?: WAITING_MESSAGE, midnight)
+        val planned = firstMidnightAfterBlock(status, midnight)
+        plannedFor = planned
+        publish(RunPhase.WAITING, obstacle ?: WAITING_MESSAGE, planned)
     }
 
     /** Перевірка перед очікуванням: збій мережі її не зриває, а перед самою північчю вона коротка. */
@@ -320,8 +354,9 @@ class UnlockService : Service() {
         val settings = container.settingsStore.current()
         DebugLog.warn(LogTag.API, "північ пропущено щойно — надсилаю заявку одразу")
         publish(RunPhase.SENDING, "Надсилаю заявку…", midnight)
-        val first = delivered { Submitter(container.api).resend(settings.credentials, settings.proxy) }
-        return conclude(first, midnight, midnight, settings.repeatDaily)
+        val quota = NightQuota()
+        val first = delivered { Submitter(container.api, quota = quota).resend(settings.credentials, settings.proxy) }
+        return conclude(first, midnight, midnight, settings.repeatDaily, quota)
     }
 
     /**
@@ -333,6 +368,7 @@ class UnlockService : Service() {
         val midnight = SubmitTiming.nextMidnight(clock.now(), previous)
         waitingClock = clock
         waitingFor = midnight
+        plannedFor = midnight
         val leftMs = clock.nanosUntil(midnight) / 1_000_000
         container.settingsStore.setArmedFor(System.currentTimeMillis() + leftMs)
         // Точний будильник сам розбудить телефон, тож до того він може спати:
@@ -346,8 +382,7 @@ class UnlockService : Service() {
         if (!preflightDone) {
             waitUntil(clock, midnight.minusMillis(WakeGuard.PREFLIGHT_MS), midnight)
             stayAwake()
-            publish(RunPhase.CHECKING, "Перевіряю стан акаунта…", midnight)
-            status = statusBeforeWait(container.settingsStore.current())
+            status = checkBefore(midnight)
             if (status.granted) return finishGranted(status)
             publishWaiting(status, midnight)
             preflightDone = true
@@ -357,13 +392,12 @@ class UnlockService : Service() {
         // Остання перевірка: за годину людина могла ввійти знову або вимкнути VPN.
         if (clock.nanosUntil(midnight) > RECHECK_SECONDS * NANOS_IN_SECOND) {
             waitUntil(clock, midnight.minusSeconds(RECHECK_SECONDS), midnight)
-            publish(RunPhase.CHECKING, "Перевіряю стан акаунта…", midnight)
-            status = statusBeforeWait(container.settingsStore.current())
+            status = checkBefore(midnight)
             if (status.granted) return finishGranted(status)
             publishWaiting(status, midnight)
         }
         val settings = container.settingsStore.current()
-        if (status?.isRefused == true) {
+        if (status?.isRefusedAt(midnight) == true) {
             // Зайва заявка під час блокування лише подовжує його.
             DebugLog.warn(LogTag.API, "подачу пропущено: ${status.message}")
             if (settings.repeatDaily) return midnight
@@ -405,7 +439,7 @@ class UnlockService : Service() {
             !settings.autoDelay -> settings.delayMs
             rtt != null -> SubmitTiming.advanceFor(rtt, landing)
             else -> SubmitTiming.DEFAULT_ADVANCE_MS
-        } + serverShift
+        } + serverShift - if (settings.autoDelay && status?.isRefused == true) BLOCK_END_MARGIN_MS else 0
         val target = midnight.minusMillis(advance.toLong())
         DebugLog.add("Випередження: $advance мс (${if (settings.autoDelay) "авто, прихід через $landing мс після півночі, поправка годинника $serverShift мс" else "вручну"})")
         // Людина могла ввійти знову вже після останньої перевірки.
@@ -414,28 +448,34 @@ class UnlockService : Service() {
         // быть ни уведомлений, ни журнала.
         publish(RunPhase.SENDING, "Надсилаю заявку…", target)
 
+        val quota = NightQuota()
         val first = delivered {
-            Submitter(container.api).send(credentials, settings.proxy, (rtt ?: DEFAULT_RTT_MS) + BACKUP_MARGIN_MS) {
+            Submitter(container.api, quota = quota).send(credentials, settings.proxy, BACKUP_AFTER_MS) {
                 clock.nanosUntil(target)
             }
         }
         if (settings.autoDelay) learnLanding(landing, first, midnight)
-        return conclude(first, midnight, target, settings.repeatDaily)
+        return conclude(first, midnight, target, settings.repeatDaily, quota)
     }
 
     /**
      * Доводить відповідь до підсумку: повтори, збереження, сповіщення.
      * @return [midnight], якщо чекати далі; null — роботу закінчено.
      */
-    private suspend fun conclude(first: ApplyResult, midnight: Instant, target: Instant, repeatDaily: Boolean): Instant? {
-        val result = followUp(resendQuickly(first, midnight, target), target)
+    private suspend fun conclude(first: ApplyResult, midnight: Instant, target: Instant, repeatDaily: Boolean, quota: NightQuota): Instant? {
+        val result = followUp(resendQuickly(first, midnight, target, quota), target, quota)
 
         // Екран далі показує вже наступне очікування, тому відповідь зберігаємо окремо.
         val retryLater = !result.successful && result.code in RETRY_LATER_CODES
         container.settingsStore.setLastAnswer(LastAnswer(System.currentTimeMillis(), result.message, unexplained = retryLater))
         // Будь-який збій, крім блокування назавжди, завтра може минути.
         if (!result.successful && repeatDaily && !result.banned) {
-            val message = "Повторю завтра. ${result.message}"
+            val blockedUntil = result.blockedUntil
+            if (blockedUntil != null) {
+                refusal = AccountStatus(message = "⛔ ${result.message}", blockedUntil = blockedUntil)
+                lastObstacle = "Наступну квоту пропускаю. ⛔ ${result.message}"
+            }
+            val message = (if (blockedUntil != null) "Подам знову, коли мине блокування. " else "Повторю завтра. ") + result.message
             showResult(false, message, result, final = false)
             publish(RunPhase.WAITING, message, target, result.serverTime, retryLater = retryLater)
             return midnight
@@ -460,10 +500,11 @@ class UnlockService : Service() {
      * Повтор без перевірки статусу, коли причина відома з самої відповіді:
      * квота розходиться за секунди, а перевірка забирає кілька з них.
      */
-    private suspend fun resendQuickly(first: ApplyResult, midnight: Instant, target: Instant): ApplyResult {
+    private suspend fun resendQuickly(first: ApplyResult, midnight: Instant, target: Instant, quota: NightQuota): ApplyResult {
         var result = first
         var renewed = false
         repeat(QUICK_RESENDS) { index ->
+            if (quota.isSpent) return result
             val serverTime = result.serverTime
             // «Ліміт» до півночі за часом Xiaomi — це вчорашня квота: сьогоднішня ось-ось відкриється.
             if (result.code == CODE_LIMIT && serverTime != null && serverTime.isBefore(midnight)) {
@@ -481,7 +522,7 @@ class UnlockService : Service() {
             DebugLog.add("Заявку не розглянуто: ${result.message}. Одразу надсилаю ще раз")
             publish(RunPhase.SENDING, "Надсилаю заявку…", target)
             val current = container.settingsStore.current()
-            result = delivered { Submitter(container.api).resend(current.credentials, current.proxy) }
+            result = delivered { Submitter(container.api, quota = quota).resend(current.credentials, current.proxy) }
         }
         return result
     }
@@ -491,11 +532,11 @@ class UnlockService : Service() {
      * (скінчилася сесія, стався збій, сервер просить зачекати), а статус каже
      * «можна подавати», надсилає її ще раз — не більше [MAX_RESENDS] разів.
      */
-    private suspend fun followUp(first: ApplyResult, target: Instant): ApplyResult {
+    private suspend fun followUp(first: ApplyResult, target: Instant, quota: NightQuota): ApplyResult {
         var result = first
         var resends = 0
         while (!result.successful) {
-            val again = result.followUp != FollowUp.NONE && resends < MAX_RESENDS
+            val again = result.followUp != FollowUp.NONE && resends < MAX_RESENDS && !quota.isSpent
             DebugLog.add("Відповідь Xiaomi: ${result.message}. Перевіряю фактичний статус акаунта...")
             publish(RunPhase.CHECKING, "Перевіряю фактичний статус акаунта…", target)
             delay(CONFIRM_DELAY_MS)
@@ -526,7 +567,7 @@ class UnlockService : Service() {
             publish(RunPhase.SENDING, "Надсилаю заявку…", target)
             // Перевірка могла продовжити сесію, тому дані входу беремо свіжі.
             val current = container.settingsStore.current()
-            result = delivered { Submitter(container.api).resend(current.credentials, current.proxy) }
+            result = delivered { Submitter(container.api, quota = quota).resend(current.credentials, current.proxy) }
         }
         return result
     }
@@ -650,7 +691,7 @@ class UnlockService : Service() {
     }
 
     private fun notificationTitle(): String {
-        val midnight = waitingFor
+        val midnight = plannedFor
         if (_snapshot.value.phase != RunPhase.WAITING || midnight == null) {
             return t("Подання заявки", "Unlock application", "申请解锁资格")
         }
@@ -677,7 +718,7 @@ class UnlockService : Service() {
     /** Відлік до півночі малює сама система — навіть коли застосунок спить. */
     private fun NotificationCompat.Builder.countdown() = apply {
         val clock = waitingClock
-        val midnight = waitingFor
+        val midnight = plannedFor
         if (_snapshot.value.phase == RunPhase.WAITING && clock != null && midnight != null) {
             setWhen(System.currentTimeMillis() + clock.nanosUntil(midnight) / 1_000_000)
             setShowWhen(true)
@@ -961,7 +1002,7 @@ class UnlockService : Service() {
         private const val RESULT_NOTIFICATION_ID = 6901
 
         /** Ответы Xiaomi «повторите позже»: не отказ, разрешение могло быть выдано. */
-        private val RETRY_LATER_CODES = setOf(2, CODE_LIMIT)
+        private val RETRY_LATER_CODES = setOf(CODE_LIMIT)
 
         /** Заявка не ушла из-за сети; ответов с таким кодом у Xiaomi нет. */
         private const val CODE_NOT_SENT = -2
@@ -984,8 +1025,12 @@ class UnlockService : Service() {
         private const val RESYNC_TIMEOUT_MS = 20_000L
         private const val SERVER_CLOCK_SECONDS = 38L
         private const val SERVER_CLOCK_TIMEOUT_MS = 25_000L
-        private const val DEFAULT_RTT_MS = 400
-        private const val BACKUP_MARGIN_MS = 250
+
+        /** Опівночі сервер відповідав і за 2,4 с: раніше друга заявка лише дублювала б живу першу. */
+        private const val BACKUP_AFTER_MS = 6_000
+
+        /** Блокування скінчилося саме цієї півночі: прийти зарано гірше, ніж трохи запізнитися. */
+        private const val BLOCK_END_MARGIN_MS = 200
         private const val WAITING_MESSAGE = "Чекаю на вікно подання"
         private const val WARM_SECONDS = 9L
         private const val AWAKE_SLACK_MS = 30_000L

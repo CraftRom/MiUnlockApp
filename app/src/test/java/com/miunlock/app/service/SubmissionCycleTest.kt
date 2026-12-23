@@ -13,6 +13,7 @@ import com.miunlock.app.domain.RunPhase
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -52,6 +53,8 @@ class SubmissionCycleTest {
     /** Момент приходу кожної заявки відносно півночі, мс. */
     private val arrivals = CopyOnWriteArrayList<Long>()
     @Volatile private var state = CAN_APPLY
+    @Volatile private var answerDelayMs = 0L
+    @Volatile private var stateBroken = false
     /** Відповіді на перші заявки; далі діє [verdict]. */
     private val firstAnswers = CopyOnWriteArrayList<String>()
     @Volatile private var verdict = """{"apply_result":3,"deadline_format":"12/25"}"""
@@ -60,11 +63,13 @@ class SubmissionCycleTest {
     fun prepare() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                if (stateBroken && request.path.orEmpty().endsWith("/state")) return MockResponse().setBody("""{"code":100004}""")
                 if (request.method != "POST") return MockResponse().setBody("""{"code":0,"data":$state}""")
                 cookies += request.getHeader("Cookie").orEmpty()
                 arrivals += -clock.nanosUntil(midnight) / 1_000_000
                 firstAnswers.getOrNull(arrivals.size - 1)?.let { return MockResponse().setBody(it) }
                 return MockResponse().setBody("""{"code":0,"ts":${midnight.epochSecond},"data":$verdict}""")
+                    .setHeadersDelay(answerDelayMs, TimeUnit.MILLISECONDS)
             }
         }
         server.start()
@@ -194,7 +199,7 @@ class SubmissionCycleTest {
         repeat(9) { firstAnswers += """{"code":500,"msg":"busy"}""" }
         startBefore(12)
         assertTrue("${phase.phase} ${phase.message}", await(40) { arrivals.isNotEmpty() && waitingForNextDay() })
-        assertEquals(4, arrivals.size)
+        assertEquals(3, arrivals.size)
         assertTrue(runBlocking { store.isArmed() })
     }
 
@@ -213,6 +218,42 @@ class SubmissionCycleTest {
         assertTrue("${phase.phase} ${phase.message}", await(20) { waitingForNextDay() })
         assertEquals(0, arrivals.size)
         assertTrue(runBlocking { store.isArmed() })
+    }
+
+    @Test
+    fun `повільна відповідь сервера не дублює заявку`() {
+        answerDelayMs = 2_400
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(25) { waitingForNextDay() })
+        assertEquals(1, arrivals.size)
+    }
+
+    @Test
+    fun `після блокування показує ніч, коли заявка піде справді`() {
+        val end = midnight.plus(Duration.ofDays(10))
+        verdict = """{"apply_result":4,"deadline":${end.epochSecond},"deadline_format":"01/03"}"""
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(25) { waitingForNextDay() && phase.target == end })
+        assertTrue(phase.message, "03.01.2027" in phase.message)
+        assertEquals(1, arrivals.size)
+    }
+
+    @Test
+    fun `блокування, що закінчується цієї півночі, подачі не заважає`() {
+        state = """{"is_pass":4,"button_state":2,"deadline":${midnight.epochSecond},"deadline_format":"12/24"}"""
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(25) { arrivals.isNotEmpty() })
+        assertTrue("прийшла через ${arrivals[0]} мс", arrivals[0] in 200..450)
+    }
+
+    @Test
+    fun `невдала перевірка не скасовує відомого блокування`() {
+        state = """{"is_pass":4,"button_state":2,"deadline":${midnight.epochSecond + 864_000},"deadline_format":"01/03"}"""
+        startBefore(303)
+        assertTrue(await(5) { phase.lastUpdated > startedAt && phase.phase == RunPhase.WAITING })
+        stateBroken = true
+        assertTrue("${phase.phase} ${phase.message}", await(20) { (runBlocking { store.armedFor() } ?: 0) > System.currentTimeMillis() + 3_600_000 })
+        assertEquals(0, arrivals.size)
     }
 
     private companion object {

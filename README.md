@@ -43,14 +43,14 @@ Application mode:
 - Measure Xiaomi API response time during the check and automatically set a recommended request advance.
 - Wait for the right time and send the application automatically.
 - Retry every day until Xiaomi grants the permission (can be turned off).
-- If the application was not considered because of a server failure, a dropped connection or an expired session, check the account status and send it again the same night, a limited number of times.
+- If the application was not considered because of a server failure, a dropped connection or an expired session, check the account status and send it again the same night, but the server never receives more than three applications a night.
 - If the phone wakes the app within ten minutes after midnight in Beijing, send the application right away instead of waiting a day.
 - Keep Xiaomi's last answer and its explanation on screen while waiting for the next quota.
 - Show local and Beijing time next to the quota countdown.
 - Optionally route Xiaomi Account sign-in, API checks, and the application request through an HTTP proxy.
 - Stay active in the background with the screen off.
 - Show a live status in notifications, including a stop button.
-- Detailed log of every step with a “Copy full log” button — if something fails, the whole log is one tap away.
+- Detailed log of every step with a “Copy full log” button — if something fails, the whole log is one tap away. The log survives restarts, and sign-in data in it is hidden.
 - Switch between Ukrainian, English and Chinese in the settings of either mode.
 - Keep account details on the device only.
 - Run on both 64-bit (arm64-v8a) and 32-bit (armeabi-v7a) ARM devices, as well as x86_64 (Chromebooks, emulators).

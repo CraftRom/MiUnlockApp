@@ -160,6 +160,9 @@ fun ApplyScreen(
             if (!backgroundReady) item { BackgroundWarning(onSettings) }
         }
         state.settings.lastAnswer?.takeIf { state.snapshot.phase !in ANSWER_IN_STATUS }?.let { item { LastAnswerCard(it) } }
+        if (state.snapshot.phase != RunPhase.SUCCESS && (ACCOUNT_ERROR in state.snapshot.message || ACCOUNT_ERROR in state.settings.lastAnswer?.message.orEmpty())) {
+            item { AccountErrorCard() }
+        }
         item { QuotaCard() }
         if (signedIn) item { AccountCard(state.hasDeviceToken, canChange = !running || state.snapshot.phase == RunPhase.WAITING, onLogin = signIn) }
         // Під час очікування ці значення вже зафіксовано — змінювати нічого.
@@ -333,6 +336,36 @@ private fun LastAnswerCard(answer: LastAnswer) {
             Instant.ofEpochMilli(answer.atMs).atZone(ZoneId.systemDefault()).format(WAITING_FORMAT),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Причину Xiaomi не називає, тож пишемо лише відоме й хто це каже. */
+@Composable
+private fun AccountErrorCard() {
+    ExpandableCard(tr("Що означає «помилка акаунта»", "What “account error” means", "“账号错误”的含义")) {
+        BodyText(
+            tr(
+                "Xiaomi на кілька днів призупинила заявки з цього акаунта. Причину вона не називає.",
+                "Xiaomi has paused applications from this account for several days. It does not name the reason.",
+                "小米已暂停该账号的申请数天，且不说明原因。",
+            ),
+        )
+        BodyText(
+            tr(
+                "У Xiaomi Community пишуть, що так буває, коли акаунт активний на справжньому телефоні менше 30 днів, або через збій сервера. " +
+                    "Користувачі також згадують багато заявок поспіль і регіон акаунта Китай чи Індія.",
+                "Xiaomi Community says it happens when the account has been active on a real phone for less than 30 days, or after a server failure. " +
+                    "Users also mention many applications in a row and an account region of China or India.",
+                "小米社区称，账号在真实手机上活跃不足 30 天或服务器故障时会出现此提示。也有用户提到连续多次申请，或账号地区为中国、印度。",
+            ),
+        )
+        BodyText(
+            tr(
+                "До вказаної дати не подавайте заявок, зокрема з Mi Community. Не виходьте з цього акаунта на телефоні.",
+                "Do not apply before the date shown, including from Mi Community. Stay signed in to this account on the phone.",
+                "在所示日期之前请勿再申请（包括通过小米社区）。请在手机上保持登录该账号。",
+            ),
         )
     }
 }
@@ -514,6 +547,7 @@ private fun phaseTitle(phase: RunPhase) = when (phase) {
 }
 
 private const val DELAY_STEP = 10f
+private const val ACCOUNT_ERROR = "Помилка акаунта"
 
 /** Звичайне очікування; інший текст (наприклад, «Повторю завтра») показуємо як є. */
 private const val WAITING_MESSAGE = "Чекаю на вікно подання"

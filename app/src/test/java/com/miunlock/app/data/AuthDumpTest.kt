@@ -53,17 +53,17 @@ class AuthDumpTest {
         val dump = AuthDump.forUnlock(session, SavedDeviceToken("testdevice", "DEVICE_TOKEN_OK", "1000000001"), ProxySettings())
         // По этим строкам видно, полная ли сессия и тот ли аккаунт.
         assertTrue(dump.contains("unlock.sid=unlockApi"))
-        assertTrue(dump.contains("unlock.userId=1000000001"))
+        assertTrue(dump.contains("unlock.userId=…001"))
         assertTrue(dump.contains("passToken:17"))
         assertTrue(dump.contains("unlock.ssecurity=16 симв."))
     }
 
     @Test
-    fun `токен устройства остаётся`() {
-        // Это не секрет аккаунта: без него статус не спросить, а по логу
-        // видно, что токен прочитан.
+    fun `особисті дані приховано, але видно, що токен телефона прочитано`() {
         val dump = AuthDump.forUnlock(session, SavedDeviceToken("testdevice", "DEVICE_TOKEN_OK", "1000000001"), ProxySettings())
-        assertTrue(dump.contains("device.token=DEVICE_TOKEN_OK"))
+        assertTrue(dump.contains("device.token=15 симв."))
+        assertFalse(dump.contains("1000000001"))
+        assertFalse(AuthDump.forApply(credentials, ProxySettings()).contains("1000000001"))
         assertTrue(dump.contains("device.product=testdevice"))
     }
 
