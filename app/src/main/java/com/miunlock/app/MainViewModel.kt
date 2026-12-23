@@ -9,6 +9,7 @@ import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.data.AuthDump
 import com.miunlock.app.data.DebugLog
+import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.unlock.AccountStatus
 import com.miunlock.app.unlock.StatusCheck
 import com.miunlock.app.unlock.UnlockApi
@@ -104,6 +105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AppIntent.Save -> saveCredentials()
             AppIntent.Start -> start()
             AppIntent.Stop -> UnlockService.stop(getApplication())
+            AppIntent.AnswerExplained -> viewModelScope.launch { app.container.settingsStore.markAnswerExplained() }
             AppIntent.CheckNow -> checkNow()
             AppIntent.CheckProxy -> checkProxy()
             AppIntent.DismissMessage -> snackbar.value = null
@@ -155,7 +157,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         try {
             DebugLog.setAuthDump(AuthDump.forApply(credentials, savedSettings.proxy))
-            val check = app.container.api.measureState(credentials, savedSettings.proxy)
+            var check = app.container.api.measureState(credentials, savedSettings.proxy)
+            // Сесію часто можна продовжити без пароля — тоді новий вхід не потрібен.
+            if (check.state.message == XiaomiApi.NEEDS_LOGIN && app.container.communitySession.renew()) {
+                check = app.container.api.measureState(app.container.settingsStore.current().credentials, savedSettings.proxy)
+            }
             app.container.settingsStore.update { copy(delayMs = check.recommendedDelayMs, autoDelay = true) }
             if (savedSettings.proxy.isEnabled) proxyStatus.value = "Проксі підключено"
             DebugLog.add("RTT: ${check.samplesMs.joinToString(", ")} мс")
@@ -188,7 +194,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 status == null -> "${check.state.message}. Випередження: ${check.recommendedDelayMs} мс"
                 status.waitHours != null -> "Залишилося ${status.waitHours} год · випередження ${check.recommendedDelayMs} мс"
                 status.granted -> "Дозвіл є · випередження ${check.recommendedDelayMs} мс"
-                else -> "Випередження: ${check.recommendedDelayMs} мс"
+                // Токен телефона дозволу не підтвердив — говоримо, що каже Mi Community.
+                else -> "${check.state.message}. Випередження: ${check.recommendedDelayMs} мс"
             }
             hasDeviceToken.value = app.container.unlockStore.deviceToken() != null
         } catch (error: Exception) {

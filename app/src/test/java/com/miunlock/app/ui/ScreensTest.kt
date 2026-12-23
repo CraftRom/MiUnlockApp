@@ -28,6 +28,7 @@ import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.Credentials
+import com.miunlock.app.domain.LastAnswer
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.RunPhase
@@ -183,6 +184,29 @@ class ScreensTest {
         rule.onNodeWithText("Це ще не відмова").assertIsDisplayed()
         rule.onNodeWithText("Зрозуміло").performClick()
         shot("apply_limit")
+    }
+
+    @Test
+    fun `під час очікування видно попередню відповідь і пояснення до неї`() {
+        val sent = mutableListOf<AppIntent>()
+        val waiting = ServiceSnapshot(RunPhase.WAITING, "Чекаю на вікно подання", Instant.parse("2026-12-22T16:00:00Z"))
+        val answer = LastAnswer(
+            Instant.parse("2026-12-21T16:00:02Z").toEpochMilli(), "Ліміт заявок вичерпано. Повторіть після 12/23 (GMT+8)", unexplained = true,
+        )
+        show(content = apply(AppState(settings = signedIn.copy(lastAnswer = answer), snapshot = waiting)) { sent += it })
+        rule.onNodeWithText("Це ще не відмова").assertIsDisplayed()
+        rule.onNodeWithText("Зрозуміло").performClick()
+        assertEquals(listOf<AppIntent>(AppIntent.AnswerExplained), sent)
+        rule.onNodeWithText("Остання відповідь Xiaomi").assertIsDisplayed()
+        shot("apply_last_answer")
+    }
+
+    @Test
+    fun `місцевий і пекінський час стоять поруч`() {
+        show(content = apply(AppState(settings = signedIn)))
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("19:24:12"))
+        rule.onNodeWithText("13:24:12").assertIsDisplayed()
+        rule.onNodeWithText("19:24:12").assertIsDisplayed()
     }
 
     @Test

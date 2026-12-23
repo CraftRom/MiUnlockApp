@@ -46,11 +46,14 @@ class SubmissionCycleTest {
     private val midnight = Instant.parse("2026-12-23T16:00:00Z")
     private lateinit var clock: ClockAnchor
     private var startedAt = Instant.MAX
+    private val cookies = CopyOnWriteArrayList<String>()
     private lateinit var service: ServiceController<UnlockService>
 
     /** Момент приходу кожної заявки відносно півночі, мс. */
     private val arrivals = CopyOnWriteArrayList<Long>()
     @Volatile private var state = CAN_APPLY
+    /** Відповіді на перші заявки; далі діє [verdict]. */
+    private val firstAnswers = CopyOnWriteArrayList<String>()
     @Volatile private var verdict = """{"apply_result":3,"deadline_format":"12/25"}"""
 
     @Before
@@ -58,7 +61,9 @@ class SubmissionCycleTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method != "POST") return MockResponse().setBody("""{"code":0,"data":$state}""")
+                cookies += request.getHeader("Cookie").orEmpty()
                 arrivals += -clock.nanosUntil(midnight) / 1_000_000
+                firstAnswers.getOrNull(arrivals.size - 1)?.let { return MockResponse().setBody(it) }
                 return MockResponse().setBody("""{"code":0,"ts":${midnight.epochSecond},"data":$verdict}""")
             }
         }
@@ -70,6 +75,7 @@ class SubmissionCycleTest {
         runBlocking {
             store.markRunning(false)
             store.setLandingMs(40)
+            store.setLastAnswer(null)
             store.update { copy(credentials = Credentials("token", "device"), repeatDaily = true) }
         }
     }
@@ -82,12 +88,12 @@ class SubmissionCycleTest {
         server.shutdown()
     }
 
-    private fun startBefore(secondsLeft: Long) {
+    private fun startBefore(secondsLeft: Long, action: String = UnlockService.ACTION_START) {
         startedAt = Instant.now()
         val start = midnight.minusSeconds(secondsLeft)
         clock = ClockAnchor(start.epochSecond * 1_000_000_000L, SystemClock.elapsedRealtimeNanos(), synchronized = true)
         service = Robolectric.buildService(
-            UnlockService::class.java, Intent(app, UnlockService::class.java).setAction(UnlockService.ACTION_START),
+            UnlockService::class.java, Intent(app, UnlockService::class.java).setAction(action),
         ).create()
         service.startCommand(0, 1)
     }
@@ -120,6 +126,75 @@ class SubmissionCycleTest {
         assertEquals(1, arrivals.size)
         assertTrue("прийшла через ${arrivals[0]} мс", arrivals[0] in 10..150)
         assertEquals(35, runBlocking { store.landingMs() })
+        assertTrue(runBlocking { store.isArmed() })
+        val answer = runBlocking { store.current() }.lastAnswer
+        assertEquals("Ліміт заявок вичерпано. Повторіть після 12/25 (GMT+8)", answer?.message)
+        assertEquals(true, answer?.unexplained)
+    }
+
+    @Test
+    fun `нерозглянуту заявку надсилає ще раз тієї ж ночі`() {
+        firstAnswers += """{"code":100004,"msg":"need login"}"""
+        verdict = """{"apply_result":1}"""
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(30) { arrivals.size == 2 && phase.phase == RunPhase.SUCCESS })
+    }
+
+    @Test
+    fun `ліміт до півночі за часом сервера — вчорашній, заявка йде знову`() {
+        firstAnswers += """{"code":0,"ts":${midnight.epochSecond - 1},"data":$verdict}"""
+        verdict = """{"apply_result":1}"""
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(30) { arrivals.size == 2 && phase.phase == RunPhase.SUCCESS })
+        assertEquals(80, runBlocking { store.landingMs() })
+    }
+
+    @Test
+    fun `дві ранні відповіді поспіль не з’їдають спробу`() {
+        repeat(2) { firstAnswers += """{"code":0,"ts":${midnight.epochSecond - 1},"data":$verdict}""" }
+        verdict = """{"apply_result":1}"""
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(30) { arrivals.size == 3 && phase.phase == RunPhase.SUCCESS })
+        assertTrue("остання через ${arrivals[2]} мс", arrivals[2] < 2_000)
+    }
+
+    @Test
+    fun `вхід перед самою північчю враховано`() {
+        startBefore(12)
+        assertTrue(await(5) { phase.lastUpdated > startedAt && phase.phase == RunPhase.WAITING })
+        runBlocking { store.update { copy(credentials = Credentials("fresh", "device")) } }
+        assertTrue(await(25) { arrivals.isNotEmpty() && waitingForNextDay() })
+        assertTrue(cookies[0], "new_bbs_serviceToken=fresh;" in cookies[0])
+    }
+
+    @Test
+    fun `служба, що ожила щойно після півночі, подає заявку одразу`() {
+        runBlocking {
+            store.markRunning(true)
+            store.setArmedFor(System.currentTimeMillis() - 5_000)
+        }
+        verdict = """{"apply_result":1}"""
+        startBefore(-5, UnlockService.ACTION_WAKE)
+        assertTrue("${phase.phase} ${phase.message}", await(15) { arrivals.size == 1 && phase.phase == RunPhase.SUCCESS })
+    }
+
+    @Test
+    fun `давно пропущена північ — чекаємо наступної`() {
+        runBlocking {
+            store.markRunning(true)
+            store.setArmedFor(System.currentTimeMillis() - 3_600_000)
+        }
+        startBefore(-3_600, UnlockService.ACTION_WAKE)
+        assertTrue("${phase.phase} ${phase.message}", await(15) { waitingForNextDay() })
+        assertEquals(0, arrivals.size)
+    }
+
+    @Test
+    fun `збій сервера не припиняє щоденних спроб, а повторів небагато`() {
+        repeat(9) { firstAnswers += """{"code":500,"msg":"busy"}""" }
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(40) { arrivals.isNotEmpty() && waitingForNextDay() })
+        assertEquals(4, arrivals.size)
         assertTrue(runBlocking { store.isArmed() })
     }
 

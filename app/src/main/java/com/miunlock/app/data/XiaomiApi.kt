@@ -2,6 +2,7 @@ package com.miunlock.app.data
 
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.Credentials
+import com.miunlock.app.domain.FollowUp
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.StateResult
 import com.miunlock.app.domain.SubmitTiming
@@ -243,10 +244,20 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
                 message = "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…",
                 serverTime = serverTime,
                 needsStateCheck = true,
+                followUp = FollowUp.AFTER_PAUSE,
             )
         }
-        if (code != 0) return ApplyResult(-1, errorMessage(code, serverMessage(root)), serverTime)
-        val data = root.optJSONObject("data") ?: return ApplyResult(-1, "Порожня відповідь сервера", serverTime)
+        if (code != 0) {
+            return ApplyResult(
+                code = -1,
+                message = errorMessage(code, serverMessage(root)),
+                serverTime = serverTime,
+                followUp = if (code in REJECTED_CODES) FollowUp.NONE else FollowUp.AT_ONCE,
+                banned = code == CODE_BANNED,
+            )
+        }
+        val data = root.optJSONObject("data")
+            ?: return ApplyResult(-1, "Порожня відповідь сервера", serverTime, followUp = FollowUp.AT_ONCE)
         val deadline = data.optString("deadline_format")
         val applyResult = data.optInt("apply_result", -1)
         return when (applyResult) {
@@ -260,6 +271,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
                 "Xiaomi не назвала результат (apply_result=$applyResult). Перевіряю статус акаунта…",
                 serverTime,
                 needsStateCheck = true,
+                followUp = FollowUp.AFTER_PAUSE,
             )
         }
     }
@@ -273,7 +285,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         100002 -> "Помилка CSRF-токена"
         100003 -> "Операцію не виконано"
         100004, 10004 -> NEEDS_LOGIN
-        100009 -> "Акаунт заблоковано"
+        CODE_BANNED -> "Акаунт заблоковано"
         else -> "$fallback (код $code)"
     }
 
@@ -283,6 +295,10 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         const val MAIN_LANE = 0
         const val BACKUP_LANE = 1
         private const val CODE_MAYBE_APPLIED = 100003
+        private const val CODE_BANNED = 100009
+
+        /** Сервер розглянув запит і відмовив: та сама заявка вдруге дасть те саме. */
+        private val REJECTED_CODES = setOf(100001, 100002, CODE_BANNED)
         private const val CHECK_SAMPLES = 7
         private const val WARM_SAMPLES = 4
         private val JSON = "application/json; charset=utf-8".toMediaType()

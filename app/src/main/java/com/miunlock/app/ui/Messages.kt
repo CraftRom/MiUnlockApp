@@ -96,6 +96,7 @@ internal fun localizedMessage(message: String, language: String): String {
         message.startsWith("Немає інтернету.") -> "No internet. Connect before sending."
         message.startsWith("Вимкніть VPN і приватний DNS") ->
             "Turn off VPN and Private DNS before sending: Xiaomi may reject the application because of them."
+        message == "Відповіді ще немає. За хвилину перевірю знову…" -> "No verdict yet. Checking again in a minute…"
         message == "Помилка параметрів" -> "Invalid parameters"
         message == "Потрібен повторний вхід" -> "Sign in again required"
         message == "Акаунт заблоковано" -> "Account is blocked"
@@ -196,6 +197,7 @@ private fun localizedMessageZh(message: String): String {
         message.startsWith("Сесія Xiaomi закінчилася.") -> "小米会话已过期，请在提交前重新登录，否则申请不会被受理。"
         message.startsWith("Немає інтернету.") -> "没有网络，请在提交前联网。"
         message.startsWith("Вимкніть VPN і приватний DNS") -> "请在提交前关闭 VPN 和私人 DNS，否则小米可能拒绝申请。"
+        message == "Відповіді ще немає. За хвилину перевірю знову…" -> "暂无结果，一分钟后再次检查…"
         message == "Помилка параметрів" -> "参数错误"
         message == "Потрібен повторний вхід" -> "需要重新登录"
         message == "Акаунт заблоковано" -> "账号已被封禁"

@@ -277,6 +277,8 @@ class MiLoginActivity : ComponentActivity() {
                 "регіон ${account?.region?.ifBlank { "?" } ?: "?"}",
         )
         val store = (application as MiUnlockApp).container.settingsStore
+        // Відповідь стосувалася іншого акаунта — до нового вона не має стосунку.
+        if (store.current().credentials.userId != account?.userId.orEmpty()) store.setLastAnswer(null)
         store.update {
             copy(
                 credentials = Credentials(

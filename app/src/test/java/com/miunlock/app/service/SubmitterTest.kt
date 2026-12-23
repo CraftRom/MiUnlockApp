@@ -32,7 +32,7 @@ class SubmitterTest {
         MockResponse().setBody("""{"code":0,"data":{"apply_result":$result}}""").setHeadersDelay(delayMs, TimeUnit.MILLISECONDS)
 
     /** @param replies відповіді на заявки за порядком; прогрів відповідає завжди. */
-    private fun send(vararg replies: MockResponse): Pair<ApplyResult, Long> = runBlocking {
+    private fun send(vararg replies: MockResponse, retryForMs: Long = 60_000): Pair<ApplyResult, Long> = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method != "POST") return MockResponse().setBody("{}")
@@ -44,7 +44,7 @@ class SubmitterTest {
         api.warmUp()
         api.warmUp(samples = 1, lane = XiaomiApi.BACKUP_LANE)
         val target = System.nanoTime() + 200_000_000
-        Submitter(api).send(credentials, ProxySettings(), backupAfterMs = 300) { target - System.nanoTime() } to target
+        Submitter(api, retryForMs).send(credentials, ProxySettings(), backupAfterMs = 300) { target - System.nanoTime() } to target
     }
 
     @Test
@@ -64,6 +64,25 @@ class SubmitterTest {
     }
 
     @Test
+    fun `повтори не чекають на завмерле з’єднання, якщо запасне впало`() {
+        val (result, target) = send(answer(3, delayMs = 4_000), MockResponse().setResponseCode(502), answer(1))
+        assertTrue(result.successful)
+        assertEquals(3, arrivals.size)
+        assertTrue((arrivals[2] - target) / 1_000_000 < 2_000)
+        assertTrue("чекали на завмерле", (System.nanoTime() - target) / 1_000_000 < 2_500)
+    }
+
+    @Test
+    fun `відповідь основної завершує повтори`() {
+        val broken = MockResponse().setResponseCode(502)
+        val (result, _) = send(answer(3, delayMs = 1_200), broken)
+        assertEquals(3, result.code)
+        val sent = arrivals.size
+        Thread.sleep(1_500)
+        assertEquals(sent, arrivals.size)
+    }
+
+    @Test
     fun `вирок першої важливіший за «спробуйте за хвилину» запасної`() {
         assertEquals(3, send(answer(3, delayMs = 1_000), answer(6)).first.code)
     }
@@ -73,5 +92,12 @@ class SubmitterTest {
         val broken = MockResponse().setResponseCode(502)
         assertTrue(send(broken, broken, broken, answer(1)).first.successful)
         assertEquals(4, arrivals.size)
+    }
+
+    @Test
+    fun `повтори не тривають вічно`() {
+        val failure = runCatching { send(MockResponse().setResponseCode(502), retryForMs = 1_000) }.exceptionOrNull()
+        assertEquals("HTTP 502", failure?.message)
+        assertTrue("заявок ${arrivals.size}", arrivals.size in 4..7)
     }
 }

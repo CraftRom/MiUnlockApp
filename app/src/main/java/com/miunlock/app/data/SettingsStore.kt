@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.miunlock.app.domain.Credentials
+import com.miunlock.app.domain.LastAnswer
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.SubmitTiming
@@ -55,6 +56,9 @@ class SettingsStore(private val context: Context) {
         /** Токен, разом із яким отримано [loginCookies]: чужі cookies не підставляємо. */
         val loginToken = stringPreferencesKey("login_token")
         val landingMs = intPreferencesKey("landing_ms")
+        val answerAt = longPreferencesKey("last_answer_at")
+        val answerText = stringPreferencesKey("last_answer_text")
+        val answerUnexplained = booleanPreferencesKey("last_answer_unexplained")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map(::read)
@@ -90,6 +94,9 @@ class SettingsStore(private val context: Context) {
             ),
             autoResume = p[Keys.autoResume] ?: true,
             interruptedAt = p[Keys.interruptedAt],
+            lastAnswer = p[Keys.answerAt]?.let {
+                LastAnswer(it, p[Keys.answerText].orEmpty(), p[Keys.answerUnexplained] ?: false)
+            },
             vibration = p[Keys.vibration] ?: true,
             statusNotifications = p[Keys.statusNotifications] ?: true,
             language = supportedLanguage(p[Keys.language]),
@@ -184,6 +191,24 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setLandingMs(value: Int) {
         context.dataStore.edit { it[Keys.landingMs] = value }
+    }
+
+    suspend fun setLastAnswer(answer: LastAnswer?) {
+        context.dataStore.edit {
+            if (answer == null) {
+                it.remove(Keys.answerAt)
+                it.remove(Keys.answerText)
+                it.remove(Keys.answerUnexplained)
+            } else {
+                it[Keys.answerAt] = answer.atMs
+                it[Keys.answerText] = answer.message
+                it[Keys.answerUnexplained] = answer.unexplained
+            }
+        }
+    }
+
+    suspend fun markAnswerExplained() {
+        context.dataStore.edit { it[Keys.answerUnexplained] = false }
     }
 
     suspend fun setInterruptedAt(epochMs: Long?) {
