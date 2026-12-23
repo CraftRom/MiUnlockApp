@@ -21,6 +21,7 @@ import com.miunlock.app.data.ClockAnchor
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.data.NetworkConditions
+import com.miunlock.app.data.NightQuota
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.FollowUp
@@ -353,8 +354,9 @@ class UnlockService : Service() {
         val settings = container.settingsStore.current()
         DebugLog.warn(LogTag.API, "північ пропущено щойно — надсилаю заявку одразу")
         publish(RunPhase.SENDING, "Надсилаю заявку…", midnight)
-        val first = delivered { Submitter(container.api).resend(settings.credentials, settings.proxy) }
-        return conclude(first, midnight, midnight, settings.repeatDaily)
+        val quota = NightQuota()
+        val first = delivered { Submitter(container.api, quota = quota).resend(settings.credentials, settings.proxy) }
+        return conclude(first, midnight, midnight, settings.repeatDaily, quota)
     }
 
     /**
@@ -446,21 +448,22 @@ class UnlockService : Service() {
         // быть ни уведомлений, ни журнала.
         publish(RunPhase.SENDING, "Надсилаю заявку…", target)
 
+        val quota = NightQuota()
         val first = delivered {
-            Submitter(container.api).send(credentials, settings.proxy, BACKUP_AFTER_MS) {
+            Submitter(container.api, quota = quota).send(credentials, settings.proxy, BACKUP_AFTER_MS) {
                 clock.nanosUntil(target)
             }
         }
         if (settings.autoDelay) learnLanding(landing, first, midnight)
-        return conclude(first, midnight, target, settings.repeatDaily)
+        return conclude(first, midnight, target, settings.repeatDaily, quota)
     }
 
     /**
      * Доводить відповідь до підсумку: повтори, збереження, сповіщення.
      * @return [midnight], якщо чекати далі; null — роботу закінчено.
      */
-    private suspend fun conclude(first: ApplyResult, midnight: Instant, target: Instant, repeatDaily: Boolean): Instant? {
-        val result = followUp(resendQuickly(first, midnight, target), target)
+    private suspend fun conclude(first: ApplyResult, midnight: Instant, target: Instant, repeatDaily: Boolean, quota: NightQuota): Instant? {
+        val result = followUp(resendQuickly(first, midnight, target, quota), target, quota)
 
         // Екран далі показує вже наступне очікування, тому відповідь зберігаємо окремо.
         val retryLater = !result.successful && result.code in RETRY_LATER_CODES
@@ -497,10 +500,11 @@ class UnlockService : Service() {
      * Повтор без перевірки статусу, коли причина відома з самої відповіді:
      * квота розходиться за секунди, а перевірка забирає кілька з них.
      */
-    private suspend fun resendQuickly(first: ApplyResult, midnight: Instant, target: Instant): ApplyResult {
+    private suspend fun resendQuickly(first: ApplyResult, midnight: Instant, target: Instant, quota: NightQuota): ApplyResult {
         var result = first
         var renewed = false
         repeat(QUICK_RESENDS) { index ->
+            if (quota.isSpent) return result
             val serverTime = result.serverTime
             // «Ліміт» до півночі за часом Xiaomi — це вчорашня квота: сьогоднішня ось-ось відкриється.
             if (result.code == CODE_LIMIT && serverTime != null && serverTime.isBefore(midnight)) {
@@ -518,7 +522,7 @@ class UnlockService : Service() {
             DebugLog.add("Заявку не розглянуто: ${result.message}. Одразу надсилаю ще раз")
             publish(RunPhase.SENDING, "Надсилаю заявку…", target)
             val current = container.settingsStore.current()
-            result = delivered { Submitter(container.api).resend(current.credentials, current.proxy) }
+            result = delivered { Submitter(container.api, quota = quota).resend(current.credentials, current.proxy) }
         }
         return result
     }
@@ -528,11 +532,11 @@ class UnlockService : Service() {
      * (скінчилася сесія, стався збій, сервер просить зачекати), а статус каже
      * «можна подавати», надсилає її ще раз — не більше [MAX_RESENDS] разів.
      */
-    private suspend fun followUp(first: ApplyResult, target: Instant): ApplyResult {
+    private suspend fun followUp(first: ApplyResult, target: Instant, quota: NightQuota): ApplyResult {
         var result = first
         var resends = 0
         while (!result.successful) {
-            val again = result.followUp != FollowUp.NONE && resends < MAX_RESENDS
+            val again = result.followUp != FollowUp.NONE && resends < MAX_RESENDS && !quota.isSpent
             DebugLog.add("Відповідь Xiaomi: ${result.message}. Перевіряю фактичний статус акаунта...")
             publish(RunPhase.CHECKING, "Перевіряю фактичний статус акаунта…", target)
             delay(CONFIRM_DELAY_MS)
@@ -563,7 +567,7 @@ class UnlockService : Service() {
             publish(RunPhase.SENDING, "Надсилаю заявку…", target)
             // Перевірка могла продовжити сесію, тому дані входу беремо свіжі.
             val current = container.settingsStore.current()
-            result = delivered { Submitter(container.api).resend(current.credentials, current.proxy) }
+            result = delivered { Submitter(container.api, quota = quota).resend(current.credentials, current.proxy) }
         }
         return result
     }
@@ -998,7 +1002,7 @@ class UnlockService : Service() {
         private const val RESULT_NOTIFICATION_ID = 6901
 
         /** Ответы Xiaomi «повторите позже»: не отказ, разрешение могло быть выдано. */
-        private val RETRY_LATER_CODES = setOf(2, CODE_LIMIT)
+        private val RETRY_LATER_CODES = setOf(CODE_LIMIT)
 
         /** Заявка не ушла из-за сети; ответов с таким кодом у Xiaomi нет. */
         private const val CODE_NOT_SENT = -2

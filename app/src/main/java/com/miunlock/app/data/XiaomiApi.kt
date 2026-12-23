@@ -9,6 +9,7 @@ import com.miunlock.app.domain.SubmitTiming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Credentials as OkHttpCredentials
 import okhttp3.OkHttpClient
@@ -117,9 +118,9 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
     }
 
     /** Готовая к отправке заявка: собирается заранее, чтобы в полночь остался только `execute`. */
-    fun prepareApply(credentials: Credentials, proxy: ProxySettings = ProxySettings(), lane: Int = MAIN_LANE): Call {
+    fun prepareApply(credentials: Credentials, proxy: ProxySettings = ProxySettings(), lane: Int = MAIN_LANE, quota: NightQuota = NightQuota()): Call {
         val body = "{\"is_retry\":true}".toRequestBody(JSON)
-        val request = Request.Builder().url(applyUrl).headers(credentials).post(body).build()
+        val request = Request.Builder().url(applyUrl).headers(credentials).post(body).tag(NightQuota::class.java, quota).build()
         return client(proxy, lane).newCall(request)
     }
 
@@ -181,6 +182,7 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .eventListener(SENT_COUNTER)
         if (!proxy.isEnabled) {
             return builder.build()
         }
@@ -309,6 +311,13 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         private val REJECTED_CODES = setOf(100001, 100002, CODE_BANNED)
         private const val BEIJING_MARK = " (GMT+8)"
         private val DEADLINE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
+        /** Рахує в клієнті, а не поруч із викликом: OkHttp уміє повторити запит сам. */
+        private val SENT_COUNTER = object : EventListener() {
+            override fun requestBodyEnd(call: Call, byteCount: Long) {
+                call.request().tag(NightQuota::class.java)?.onSent()
+            }
+        }
         private const val CHECK_SAMPLES = 7
         private const val WARM_SAMPLES = 4
         private val JSON = "application/json; charset=utf-8".toMediaType()

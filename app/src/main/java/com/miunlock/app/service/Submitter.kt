@@ -3,6 +3,7 @@ package com.miunlock.app.service
 import android.os.Process
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogTag
+import com.miunlock.app.data.NightQuota
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.Credentials
@@ -19,7 +20,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 
 /** Відправляє заявку рівно в розрахований момент. */
-internal class Submitter(private val api: XiaomiApi, private val retryForMs: Long = RETRY_FOR_MS) {
+internal class Submitter(
+    private val api: XiaomiApi,
+    private val retryForMs: Long = RETRY_FOR_MS,
+    private val quota: NightQuota = NightQuota(),
+) {
     /**
      * Точна відправка по прогрітому з’єднанню.
      *
@@ -34,8 +39,8 @@ internal class Submitter(private val api: XiaomiApi, private val retryForMs: Lon
         backupAfterMs: Int,
         leftNanos: () -> Long,
     ): ApplyResult = coroutineScope {
-        val primary = api.prepareApply(credentials, proxy)
-        val spare = api.prepareApply(credentials, proxy, XiaomiApi.BACKUP_LANE)
+        val primary = api.prepareApply(credentials, proxy, quota = quota)
+        val spare = api.prepareApply(credentials, proxy, XiaomiApi.BACKUP_LANE, quota)
         delay((leftNanos() / 1_000_000 - FINAL_SPIN_MS).coerceAtLeast(0))
         val first = async(Dispatchers.IO) { fire(primary, leftNanos) }
         val patience = (leftNanos() / 1_000_000).coerceAtLeast(0) + backupAfterMs
@@ -70,7 +75,7 @@ internal class Submitter(private val api: XiaomiApi, private val retryForMs: Lon
         }
         val result = retry.await()
         // «Зачекайте» на повтор означає, що розглядають саме основну: вирок прийде за нею.
-        if (result.getOrNull()?.needsStateCheck != true) primary.cancel()
+        if (result.getOrNull()?.needsStateCheck == false) primary.cancel()
         ApplyResult.best(listOfNotNull(first.await().getOrNull(), result.getOrNull())) ?: result.getOrThrow()
     }
 
@@ -96,7 +101,7 @@ internal class Submitter(private val api: XiaomiApi, private val retryForMs: Lon
 
     /** Ще одна заявка тієї ж ночі: попередню Xiaomi не розглянула. */
     suspend fun resend(credentials: Credentials, proxy: ProxySettings): ApplyResult =
-        retrySend(api.prepareApply(credentials, proxy))
+        retrySend(api.prepareApply(credentials, proxy, quota = quota))
 
     /**
      * Обидва з’єднання впали: відповіді немає, тож повторюємо, поки квота не
@@ -108,6 +113,7 @@ internal class Submitter(private val api: XiaomiApi, private val retryForMs: Lon
         var pause = FIRST_PAUSE_MS
         var index = 0
         while (true) {
+            if (quota.isSpent) error("сервер уже отримав граничну кількість заявок за ніч")
             delay(pause)
             // З’єднання чергуються: одне з них може бути мертвим.
             val call = calls[index++ % calls.size].clone().also(running::set)

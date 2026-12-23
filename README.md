@@ -43,7 +43,7 @@ Application mode:
 - Measure Xiaomi API response time during the check and automatically set a recommended request advance.
 - Wait for the right time and send the application automatically.
 - Retry every day until Xiaomi grants the permission (can be turned off).
-- If the application was not considered because of a server failure, a dropped connection or an expired session, check the account status and send it again the same night, a limited number of times.
+- If the application was not considered because of a server failure, a dropped connection or an expired session, check the account status and send it again the same night, but the server never receives more than three applications a night.
 - If the phone wakes the app within ten minutes after midnight in Beijing, send the application right away instead of waiting a day.
 - Keep Xiaomi's last answer and its explanation on screen while waiting for the next quota.
 - Show local and Beijing time next to the quota countdown.

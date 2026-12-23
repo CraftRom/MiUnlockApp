@@ -199,7 +199,7 @@ class SubmissionCycleTest {
         repeat(9) { firstAnswers += """{"code":500,"msg":"busy"}""" }
         startBefore(12)
         assertTrue("${phase.phase} ${phase.message}", await(40) { arrivals.isNotEmpty() && waitingForNextDay() })
-        assertEquals(4, arrivals.size)
+        assertEquals(3, arrivals.size)
         assertTrue(runBlocking { store.isArmed() })
     }
 

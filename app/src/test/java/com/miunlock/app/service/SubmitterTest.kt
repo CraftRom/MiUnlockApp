@@ -1,5 +1,6 @@
 package com.miunlock.app.service
 
+import com.miunlock.app.data.NightQuota
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.Credentials
@@ -13,6 +14,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -83,6 +85,22 @@ class SubmitterTest {
     }
 
     @Test
+    fun `спроби, що не дійшли до сервера, межі не вичерпують`() = runBlocking {
+        val quota = NightQuota()
+        val closed = MockWebServer().apply { start() }
+        val url = closed.url("").toString().trimEnd('/')
+        closed.shutdown()
+        runCatching { Submitter(XiaomiApi(url), retryForMs = 1_500, quota = quota).resend(credentials, ProxySettings()) }
+        assertFalse(quota.isSpent)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = answer(1)
+        }
+        val api = XiaomiApi(server.url("").toString().trimEnd('/'))
+        repeat(3) { assertTrue(Submitter(api, quota = quota).resend(credentials, ProxySettings()).successful) }
+        assertTrue(quota.isSpent)
+    }
+
+    @Test
     fun `вирок першої важливіший за «спробуйте за хвилину» запасної`() {
         assertEquals(3, send(answer(3, delayMs = 1_000), answer(6)).first.code)
     }
@@ -90,14 +108,14 @@ class SubmitterTest {
     @Test
     fun `після помилок сервера заявка повторюється`() {
         val broken = MockResponse().setResponseCode(502)
-        assertTrue(send(broken, broken, broken, answer(1)).first.successful)
-        assertEquals(4, arrivals.size)
+        assertTrue(send(broken, broken, answer(1)).first.successful)
+        assertEquals(3, arrivals.size)
     }
 
     @Test
     fun `повтори не тривають вічно`() {
         val failure = runCatching { send(MockResponse().setResponseCode(502), retryForMs = 1_000) }.exceptionOrNull()
-        assertEquals("HTTP 502", failure?.message)
-        assertTrue("заявок ${arrivals.size}", arrivals.size in 4..7)
+        assertTrue(failure is IllegalStateException)
+        assertEquals("сервер не має отримати більше трьох заявок", 3, arrivals.size)
     }
 }
