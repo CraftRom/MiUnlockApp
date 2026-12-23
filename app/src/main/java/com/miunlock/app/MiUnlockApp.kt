@@ -23,6 +23,7 @@ class MiUnlockApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        DebugLog.attach(File(filesDir, "log.txt"))
         container = AppContainer(this)
         createChannels()
         installCrashHandler()

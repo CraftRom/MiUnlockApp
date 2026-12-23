@@ -48,7 +48,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { DebugLog.error(LogTag.APP, "очікування не відновлено: ${it.message}") }
     }
 
-    /** Обновляет блок сессии в журнале: по нему запрос повторяется вне телефона. */
+    /** Обновляет блок сессии в журнале: по нему видно, полна ли сессия и тот ли это аккаунт. */
     suspend fun refreshAuthDump() {
         val settings = app.container.settingsStore.current()
         val unlock = app.container.unlockStore.session()

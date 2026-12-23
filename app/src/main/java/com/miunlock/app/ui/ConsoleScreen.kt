@@ -70,9 +70,9 @@ fun ConsoleScreen(onBack: () -> Unit) {
         item {
             BodyText(
                 tr(
-                    "Подій: ${events.size}. До копії також потрапляють модель телефона, версія Android і збірка.",
-                    "Events: ${events.size}. The copy also includes the phone model, Android version and build.",
-                    "记录数：${events.size}。复制内容还包含机型、Android 版本及应用构建信息。",
+                    "Подій: ${events.size}. До копії також потрапляють модель телефона, версія Android і збірка. Дані входу приховано.",
+                    "Events: ${events.size}. The copy also includes the phone model, Android version and build. Sign-in data is hidden.",
+                    "记录数：${events.size}。复制内容还包含机型、Android 版本及应用构建信息，登录数据已隐藏。",
                 ),
             )
         }
