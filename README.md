@@ -43,6 +43,8 @@ Application mode:
 - The Xiaomi session is renewed without a password an hour before sending if it may not last until midnight; the old token is replaced only by a verified new one.
 - Automatic request advance from the measured delay to Xiaomi. The delay is measured again 4, 3 and 2 minutes before midnight and fixed about half a minute before it: nothing is measured right before sending. The current value is shown on screen.
 - Wait for the right time and send the application automatically.
+- “How to get the permission” card: what to do now for this account status, on the night and after the answer.
+- After a “quota reached” answer the status is checked again after about 10 minutes and 2 hours, because the permission sometimes appears late. This sends no new applications.
 - Retry every day until Xiaomi grants the permission (can be turned off).
 - If the application was not considered because of a server failure, a dropped connection or an expired session, check the account status and send it again the same night, but the server never receives more than three applications a night.
 - If the phone wakes the app within ten minutes after midnight in Beijing, send the application right away instead of waiting a day.

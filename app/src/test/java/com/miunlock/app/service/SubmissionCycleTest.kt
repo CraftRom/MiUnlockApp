@@ -249,6 +249,16 @@ class SubmissionCycleTest {
     }
 
     @Test
+    fun `дозвіл, що з’явився після «ліміту», помічено без нової заявки`() {
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(25) { arrivals.isNotEmpty() && waitingForNextDay() })
+        state = """{"is_pass":1,"button_state":0,"deadline_format":"2027/01/05"}"""
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(11))
+        assertTrue("${phase.phase} ${phase.message}", await(25) { phase.phase == RunPhase.SUCCESS })
+        assertEquals(1, arrivals.size)
+    }
+
+    @Test
     fun `повільна відповідь сервера не дублює заявку`() {
         answerDelayMs = 2_400
         startBefore(12)
