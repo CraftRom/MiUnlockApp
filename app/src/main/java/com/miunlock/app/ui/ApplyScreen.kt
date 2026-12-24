@@ -52,6 +52,7 @@ import com.miunlock.app.auth.MiLoginActivity
 import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
+import com.miunlock.app.domain.applyPlan
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.LastAnswer
 import com.miunlock.app.domain.RunPhase
@@ -157,6 +158,7 @@ fun ApplyScreen(
         item { ApplyStatus(state) }
         if (state.snapshot.phase == RunPhase.SUCCESS) item { NextStepsCard() }
         if (signedIn && state.snapshot.phase != RunPhase.SUCCESS) {
+            item { PlanCard(applyPlan(state.account, state.settings.accountRegion, LocalNow.current()), running) }
             item { ReadinessCard(readiness(state, conditions, backgroundReady, phone), LocalNow.current(), running, onSettings) }
         }
         state.settings.lastAnswer?.takeIf { state.snapshot.phase !in ANSWER_IN_STATUS }?.let { item { LastAnswerCard(it) } }
@@ -231,6 +233,7 @@ private fun NextStepsCard() {
                 ),
             ),
         )
+        DeveloperOptionsButton()
     }
 }
 
@@ -482,6 +485,7 @@ private fun RetryLaterText() {
             "请仅绑定一次：重复绑定会重新开始倒计时。",
         ),
     )
+    DeveloperOptionsButton()
 }
 
 /** Підказка з прапорцем «більше не показувати». */

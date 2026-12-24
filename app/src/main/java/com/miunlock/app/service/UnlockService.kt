@@ -409,6 +409,18 @@ class UnlockService : Service() {
         if (leftMs > WakeGuard.PREFLIGHT_MS) {
             container.updates.autoCheck { (application as MiUnlockApp).notifyUpdate(it.version.toString(), language) }
         }
+        // Заявку щойно розглянуто: дозвіл інколи з’являється згодом, хоч відповідь була «ліміт».
+        if (previous != null && known?.isRefused != true && leftMs > WakeGuard.PREFLIGHT_MS + LATE_CHECKS.last().toMillis()) {
+            for (after in LATE_CHECKS) {
+                waitUntil(clock, previous.plus(after), midnight)
+                stayAwake()
+                val late = statusAfterSend()
+                if (late?.granted == true) return finishGranted(late)
+                DebugLog.add("Перевірка за ${after.toMinutes()} хв після подачі: дозволу ще немає")
+                // Далі телефон спить; наступна перевірка — коли він прокинеться.
+                if (exact) letSleep()
+            }
+        }
         if (exact && leftMs > WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) letSleep()
 
         var status = known
@@ -1069,6 +1081,9 @@ class UnlockService : Service() {
         private const val LATE_WINDOW_MS = 10 * 60_000L
         private const val CONFIRM_DELAY_MS = 1_500L
         private const val RESEND_PAUSE_MS = 61_000L
+
+        /** Коли після подачі ще раз спитати про дозвіл. Лише читання: заявок не додається. */
+        private val LATE_CHECKS = listOf(Duration.ofMinutes(10), Duration.ofHours(2))
 
         private const val NANOS_IN_SECOND = 1_000_000_000L
         private const val RECHECK_SECONDS = 300L

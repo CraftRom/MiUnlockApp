@@ -40,6 +40,9 @@ object SubmitTiming {
         else -> landingMs
     }.coerceIn(LANDING_RANGE)
 
+    /** Перша пекінська північ не раніше за [moment]: блокування часто закінчується рівно опівночі. */
+    fun firstMidnightFrom(moment: Instant): Instant = nextMidnight(moment.minusMillis(1))
+
     /**
      * Ближайшая полночь по Пекину. [previous] — уже использованная: сразу после
      * отправки точные часы могут ещё показывать прошлые сутки.

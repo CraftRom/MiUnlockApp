@@ -300,9 +300,9 @@ private fun ManualConditions() {
                 "同一账号已在手机上连续登录超过 30 天，期间未退出。",
             ),
             tr(
-                "Цього року з акаунта ще не розблоковували інший телефон: ліміт — один на рік.",
-                "No other phone was unlocked with this account this year: the limit is one per year.",
-                "该账号今年未解锁过其他手机：每年限一台。",
+                "Цього року з акаунта ще не розблоковували інший телефон. З 2025 року повідомляють про ліміт — один на рік.",
+                "No other phone was unlocked with this account this year. Since 2025 a limit of one per year has been reported.",
+                "该账号今年未解锁过其他手机。据报道，自 2025 年起每年限一台。",
             ),
             tr(
                 "Після дозволу розблокуйте телефон до вказаної дати.",

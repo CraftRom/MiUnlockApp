@@ -183,6 +183,24 @@ class ScreensTest {
     }
 
     @Test
+    fun `план каже, що робити зараз і в ніч подачі`() {
+        show(content = apply(AppState(settings = signedIn, account = canApply, timing = timing)))
+        rule.onNodeWithText("Заявка піде 22.12 18:00", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Весь план").performClick()
+        rule.onNodeWithText("Запустіть подачу до 16:50.", substring = true).assertExists()
+        shot("apply_plan")
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Готовність до подачі"))
+        shot("apply_plan_end")
+    }
+
+    @Test
+    fun `під час блокування план називає першу слушну ніч`() {
+        val blocked = AccountCheck(AccountCheck.Verdict.BLOCKED, checkedAt, Instant.parse("2027-01-02T16:00:00Z"))
+        show(content = apply(AppState(settings = signedIn, account = blocked, timing = timing)))
+        rule.onNodeWithText("матиме сенс, — 02.01 18:00", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun `після дозволу показано наступні кроки`() {
         val done = ServiceSnapshot(RunPhase.SUCCESS, "🎉 ДОЗВІЛ Є! Доступ видано до 2027/01/05")
         show(content = apply(AppState(settings = signedIn, snapshot = done)))
@@ -209,6 +227,7 @@ class ScreensTest {
         val sent = mutableListOf<AppIntent>()
         val snapshot = ServiceSnapshot(RunPhase.WAITING, "Чекаю на вікно подання", Instant.parse("2026-12-22T15:59:59.930Z"))
         show(dark = true, content = apply(AppState(settings = signedIn, snapshot = snapshot)) { sent += it })
+        rule.onNodeWithText("Подачу заплановано на 22.12 18:00", substring = true).assertIsDisplayed()
         shot("apply_waiting_dark")
         rule.onNodeWithText("Зупинити").performClick()
         assertEquals(listOf<AppIntent>(AppIntent.Stop), sent)
