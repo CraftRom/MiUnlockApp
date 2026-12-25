@@ -3,12 +3,15 @@ package com.miunlock.app.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -21,10 +24,12 @@ import com.miunlock.app.BuildConfig
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
+import com.miunlock.app.update.Updater
 
 private object Route {
     const val HOME = "home"
     const val SETTINGS = "settings"
+    const val UPDATE = "update"
     const val CONSOLE = "console"
     const val APPLY = "apply"
     const val APPLY_SETTINGS = "apply/settings"
@@ -32,11 +37,30 @@ private object Route {
     const val UNLOCK_SETTINGS = "unlock/settings"
 }
 
-private const val REPO_URL = "https://github.com/CraftRom/MiUnlockApp"
-
 /** Відкриває посилання в браузері. Немає браузера — нічого не робимо. */
 private fun openLink(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+private fun installedApp(context: Context) = InstalledApp(
+    name = BuildConfig.VERSION_NAME,
+    code = BuildConfig.VERSION_CODE,
+    updatedAt = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrNull(),
+    isSupported = Updater.isSupported,
+)
+
+/** Спершу людина має дозволити встановлення з цього застосунку. */
+private fun canInstall(context: Context, language: String): Boolean {
+    if (context.packageManager.canRequestPackageInstalls()) return true
+    val hint = pickLang(
+        language,
+        "Дозвольте MiUnlockApp встановлювати застосунки й натисніть кнопку ще раз.",
+        "Allow MiUnlockApp to install apps, then tap the button again.",
+        "请允许 MiUnlockApp 安装应用，然后再次点击按钮。",
+    )
+    Toast.makeText(context.applicationContext, hint, Toast.LENGTH_LONG).show()
+    context.tryOpen(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+    return false
 }
 
 /** Навігація застосунку: один стек для обох режимів, їхніх налаштувань і журналу. */
@@ -59,11 +83,7 @@ fun RootScreen(state: AppState, dispatch: (AppIntent) -> Unit) {
     val unlock: UnlockViewModel = viewModel(viewModelStoreOwner = context as ComponentActivity)
     LaunchedEffect(language) { unlock.setLanguage(language) }
 
-    // Файл щойно завантажено: одразу відкриваємо встановлення, на будь-якому екрані.
-    LaunchedEffect(state.update.installRequested) {
-        if (state.update.installRequested) dispatch(AppIntent.InstallUpdate)
-    }
-
+    val installed = remember { installedApp(context) }
     val back: () -> Unit = { nav.back() }
     NavHost(
         navController = nav,
@@ -78,15 +98,26 @@ fun RootScreen(state: AppState, dispatch: (AppIntent) -> Unit) {
                 onUnlock = { nav.open(Route.UNLOCK) },
                 onConsole = { nav.open(Route.CONSOLE) },
                 onSettings = { nav.open(Route.SETTINGS) },
-                dispatch = dispatch,
+                onUpdate = { nav.open(Route.UPDATE) },
+                installed = installed,
             )
         }
         composable(Route.SETTINGS) {
             GeneralSettingsScreen(
                 state = state,
-                version = BuildConfig.VERSION_NAME,
+                installed = installed,
                 dispatch = dispatch,
-                onSource = { openLink(context, REPO_URL) },
+                onUpdate = { nav.open(Route.UPDATE) },
+                onBack = back,
+            )
+        }
+        composable(Route.UPDATE) {
+            UpdateScreen(
+                state = state,
+                installed = installed,
+                dispatch = dispatch,
+                onInstall = { if (canInstall(context, language)) dispatch(AppIntent.InstallUpdate(it)) },
+                onPage = { openLink(context, it) },
                 onBack = back,
             )
         }

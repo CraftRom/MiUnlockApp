@@ -44,7 +44,7 @@ class SubmitterTest {
         }
         val api = XiaomiApi(server.url("").toString().trimEnd('/'))
         api.warmUp()
-        api.warmUp(samples = 1, lane = XiaomiApi.BACKUP_LANE)
+        api.warmUp(lane = XiaomiApi.BACKUP_LANE)
         val target = System.nanoTime() + 200_000_000
         Submitter(api, retryForMs).send(credentials, ProxySettings(), backupAfterMs = 300) { target - System.nanoTime() } to target
     }

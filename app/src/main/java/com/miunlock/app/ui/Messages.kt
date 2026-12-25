@@ -96,6 +96,14 @@ internal fun localizedMessage(message: String, language: String): String {
         message.startsWith("Сесія Xiaomi закінчилася.") ->
             "The Xiaomi session has expired. Sign in again before sending, or the application will not be considered."
         message.startsWith("Немає інтернету.") -> "No internet. Connect before sending."
+        message == "Телефон зупинив застосунок, і вікно подання пропущено. Чекаю на наступне." ->
+            "The phone stopped the app and the window was missed. Waiting for the next one."
+        message.startsWith("Мережа Wi-Fi просить увійти") ->
+            "The Wi-Fi network asks you to sign in on its page. Do it or switch to another network before sending."
+        message.startsWith("Заряду лишилося ") ->
+            "Battery at ${message.removePrefix("Заряду лишилося ").substringBefore("%")}%. Plug the phone in before sending."
+        message.startsWith("Вимкніть режим енергозбереження") ->
+            "Turn off power saving before sending: it restricts background network access."
         message.startsWith("Вимкніть VPN і приватний DNS") ->
             "Turn off VPN and Private DNS before sending: Xiaomi may reject the application because of them."
         message == "Відповіді ще немає. За хвилину перевірю знову…" -> "No verdict yet. Checking again in a minute…"
@@ -200,6 +208,12 @@ private fun localizedMessageZh(message: String): String {
             "跳过下一轮名额。${localizedMessageZh(message.removePrefix("Наступну квоту пропускаю. "))}"
         message.startsWith("Сесія Xiaomi закінчилася.") -> "小米会话已过期，请在提交前重新登录，否则申请不会被受理。"
         message.startsWith("Немає інтернету.") -> "没有网络，请在提交前联网。"
+        message == "Телефон зупинив застосунок, і вікно подання пропущено. Чекаю на наступне." ->
+            "手机中止了应用，已错过提交窗口，正在等待下一次。"
+        message.startsWith("Мережа Wi-Fi просить увійти") -> "该 Wi-Fi 需要在网页上登录，请在提交前完成登录或切换网络。"
+        message.startsWith("Заряду лишилося ") ->
+            "电量剩余 ${message.removePrefix("Заряду лишилося ").substringBefore("%")}%，请在提交前接上充电器。"
+        message.startsWith("Вимкніть режим енергозбереження") -> "请在提交前关闭省电模式：它会限制后台网络。"
         message.startsWith("Вимкніть VPN і приватний DNS") -> "请在提交前关闭 VPN 和私人 DNS，否则小米可能拒绝申请。"
         message == "Відповіді ще немає. За хвилину перевірю знову…" -> "暂无结果，一分钟后再次检查…"
         message == "Помилка параметрів" -> "参数错误"

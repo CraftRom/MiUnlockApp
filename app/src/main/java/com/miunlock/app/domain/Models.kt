@@ -1,5 +1,7 @@
 package com.miunlock.app.domain
 
+import com.miunlock.app.update.Release
+import com.miunlock.app.update.UpdateState
 import java.time.Instant
 
 data class Credentials(
@@ -146,9 +148,11 @@ sealed interface AppIntent {
     data object CheckProxy : AppIntent
     data class SetAutoUpdateCheck(val value: Boolean) : AppIntent
     data object CheckUpdate : AppIntent
-    data object DownloadUpdate : AppIntent
     data object CancelUpdate : AppIntent
-    data object InstallUpdate : AppIntent
+    data class InstallUpdate(val release: Release) : AppIntent
+
+    /** Системне вікно встановлення ще раз: попереднє могли закрити. */
+    data object OpenInstaller : AppIntent
     data object DismissMessage : AppIntent
 }
 
@@ -165,5 +169,6 @@ data class AppState(
     /** Остання відповідь Xiaomi про акаунт; null — ще не питали. */
     val account: AccountCheck? = null,
     val timing: LinkTiming? = null,
+    val links: Map<Transport, LinkTiming> = emptyMap(),
     val update: UpdateState = UpdateState(),
 )

@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -20,10 +22,12 @@ import com.miunlock.app.data.AuthDump
 import com.miunlock.app.data.ClockAnchor
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogTag
-import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.data.NightQuota
+import com.miunlock.app.data.PingSeries
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.data.linkTiming
+import com.miunlock.app.data.readNetwork
+import com.miunlock.app.data.readPower
 import com.miunlock.app.domain.ApplyResult
 import com.miunlock.app.domain.FollowUp
 import com.miunlock.app.domain.LastAnswer
@@ -51,6 +55,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,6 +81,29 @@ class UnlockService : Service() {
     @Volatile private var waitingFor: Instant? = null
     @Volatile private var preflightDone = false
     private var lastObstacle: String? = null
+
+    /** Будить очікування раніше строку: спрацював будильник або змінився годинник. */
+    private val pokes = Channel<Unit>(Channel.CONFLATED)
+
+    /** Зростає з кожною зміною мережі: замір у попередній мережі вже нічого не каже. */
+    @Volatile private var networkEpoch = 0
+    private val networkWatch = object : ConnectivityManager.NetworkCallback() {
+        private var last: Network? = null
+
+        override fun onAvailable(network: Network) {
+            val previous = last
+            last = network
+            if (previous == null || previous == network) return
+            // Попередня мережа ще трохи живе поряд із новою. За секунди до надсилання
+            // прогріте з’єднання в ній швидше за нове, тож міняємо його, лише коли її вже немає.
+            val alive = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(previous) != null
+            if (alive && _snapshot.value.phase == RunPhase.SENDING) return
+            networkEpoch++
+            container.api.dropConnections()
+            DebugLog.add("Мережу змінено: з’єднання буде відкрито наново")
+        }
+    }
+    private var watchesNetwork = false
 
     /** Остання пряма відмова сервера: її не скасовує перевірка, що не вдалася. */
     @Volatile private var refusal: AccountStatus? = null
@@ -120,6 +148,20 @@ class UnlockService : Service() {
         if (preflightDue || leftMs <= WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) stayAwake()
         // Перша спроба вже відбулася: ставимо лише ті будильники, що ще попереду.
         WakeGuard.arm(this, leftMs)
+        pokes.trySend(Unit)
+    }
+
+    private fun watchNetwork() {
+        if (watchesNetwork) return
+        watchesNetwork = runCatching {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkWatch)
+        }.onFailure { DebugLog.warn(LogTag.APP, "за мережею не стежу: ${it.message}") }.isSuccess
+    }
+
+    private fun unwatchNetwork() {
+        if (!watchesNetwork) return
+        watchesNetwork = false
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkWatch) }
     }
 
     /** Змахнули зі списку останніх: частина прошивок одразу вбиває процес разом зі службою. */
@@ -132,6 +174,7 @@ class UnlockService : Service() {
         resultShown = false
         stopRequested = false
         startForeground(STATUS_NOTIFICATION_ID, statusNotification("Підготовка…"))
+        watchNetwork()
         val previous = runJob
         lateinit var job: Job
         job = scope.launch(start = CoroutineStart.LAZY) {
@@ -306,15 +349,25 @@ class UnlockService : Service() {
         renewal.cancel()
     }
 
+    /** Мережа, у якій зроблено останній замір. */
+    private var measuredIn = 0
+
     /** Замір для екрана й запасу: поточна затримка до Xiaomi і випередження, що з неї виходить. */
     private suspend fun measureLink(clock: ClockAnchor): LinkTiming? {
         val settings = container.settingsStore.current()
-        val rtts = container.api.roundTrips(settings.proxy, samples = LIVE_SAMPLES)
-        if (rtts.isEmpty()) return null
-        return linkTiming(rtts, SubmitTiming.advanceFor(rtts.min(), container.settingsStore.landingMs()), clock)
+        val epoch = networkEpoch
+        val series = container.api.roundTrips(settings.proxy, samples = LIVE_SAMPLES)
+        val transport = readNetwork(this, settings.proxy).transport
+        // Мережа змінилася посеред заміру: частина відповідей — ще з попередньої.
+        if (series.samplesMs.isEmpty() || epoch != networkEpoch) return null
+        measuredIn = epoch
+        return linkTiming(series, SubmitTiming.advanceFor(series.samplesMs.min(), container.settingsStore.landingMs()), clock, transport)
             .also {
-                container.timing.value = it
-                DebugLog.add("Затримка зараз: RTT ${it.rttMs} мс (розкид ${it.jitterMs}), випередження ${it.advanceMs} мс")
+                container.record(it)
+                DebugLog.add(
+                    "Затримка зараз: RTT ${it.rttMs} мс (розкид ${it.jitterMs}, втрати ${it.lossPercent}%, ${it.grade}, " +
+                        "${it.transport}), випередження ${it.advanceMs} мс",
+                )
             }
     }
 
@@ -330,14 +383,18 @@ class UnlockService : Service() {
 
     /** Що завадить подачі й що людина може виправити; null — усе гаразд. */
     private suspend fun obstacle(status: AccountStatus, midnight: Instant): String? {
-        val conditions = NetworkConditions.read(this, container.settingsStore.current().proxy)
-        DebugLog.add("Умови подачі: $conditions, сесія ${if (status.needsLogin) "скінчилася" else "без зауважень"}")
+        val conditions = readNetwork(this, container.settingsStore.current().proxy)
+        val power = readPower(this)
+        DebugLog.add("Умови подачі: $conditions, $power, сесія ${if (status.needsLogin) "скінчилася" else "без зауважень"}")
         return when {
             status.isRefusedAt(midnight) -> "Наступну квоту пропускаю. ${status.message}"
             status.needsLogin -> "Сесія Xiaomi закінчилася. Увійдіть знову до надсилання, інакше заявку не розглянуть."
-            conditions.offline -> "Немає інтернету. Увімкніть мережу до надсилання."
+            conditions.offline -> OFFLINE_MESSAGE
+            conditions.captive -> "Мережа Wi-Fi просить увійти на своїй сторінці. Зробіть це або ввімкніть іншу мережу до надсилання."
             conditions.vpn || conditions.privateDns ->
                 "Вимкніть VPN і приватний DNS до надсилання: через них Xiaomi може відхилити заявку."
+            power.isLow -> "Заряду лишилося ${power.percent}%. Поставте телефон на зарядку до надсилання."
+            power.saver -> "Вимкніть режим енергозбереження до надсилання: він обмежує мережу у фоні."
             else -> null
         }
     }
@@ -407,7 +464,7 @@ class UnlockService : Service() {
         if (known != null) publishWaiting(known, midnight) else publish(RunPhase.WAITING, WAITING_MESSAGE, midnight)
         if (leftMs > RECHECK_SECONDS * 1_000) measureLink(clock)
         if (leftMs > WakeGuard.PREFLIGHT_MS) {
-            container.updates.autoCheck { (application as MiUnlockApp).notifyUpdate(it.version.toString(), language) }
+            container.updater.checkIfDue { (application as MiUnlockApp).notifyUpdate(it.tag, language) }
         }
         // Заявку щойно розглянуто: дозвіл інколи з’являється згодом, хоч відповідь була «ліміт».
         if (previous != null && known?.isRefused != true && leftMs > WakeGuard.PREFLIGHT_MS + LATE_CHECKS.last().toMillis()) {
@@ -454,10 +511,17 @@ class UnlockService : Service() {
 
         // Останні хвилини: затримка змінюється, тож стежимо за нею до самого надсилання.
         var recent: LinkTiming? = null
+        var offlineTold = false
         for (seconds in LIVE_SECONDS) {
             if (clock.nanosUntil(midnight) <= seconds * NANOS_IN_SECOND) continue
             waitUntil(clock, midnight.minusSeconds(seconds), midnight)
-            recent = measureLink(clock) ?: recent
+            val fresh = measureLink(clock)
+            if (fresh == null && !offlineTold && readNetwork(this, settings.proxy).offline) {
+                // Ще є хвилини, щоб увімкнути мережу.
+                offlineTold = true
+                showResult(false, OFFLINE_MESSAGE, final = false)
+            }
+            recent = fresh ?: recent
         }
 
         // Кварц телефона за часы ожидания уходит на сотни миллисекунд, поэтому
@@ -487,13 +551,18 @@ class UnlockService : Service() {
         waitUntil(clock, midnight.minusSeconds(WARM_SECONDS).minusMillis(manualAdvance), midnight)
         publish(RunPhase.WARMING, "Прогріваю з’єднання…", midnight)
         val backup = scope.async {
-            container.api.warmUp(settings.proxy, samples = 0, timeoutMs = 3_000, lane = XiaomiApi.BACKUP_LANE)
+            container.api.warmUp(settings.proxy, timeoutMs = 2_500, lane = XiaomiApi.BACKUP_LANE)
         }
         // Один запит лише тримає з’єднання відкритим: без нього заявка чекала б на TCP і TLS.
-        // Міряємо тут тільки тоді, коли запустили щойно й раніших замірів немає.
-        val samples = recent?.samplesMs.also { if (it != null) container.api.warmUp(settings.proxy, samples = 0, timeoutMs = 1_200) }
-            ?: container.api.roundTrips(settings.proxy, timeoutMs = 1_200)
-        val rtt = samples.minOrNull()
+        // Міряємо тут тільки тоді, коли запустили щойно або мережу змінено після заміру.
+        val measured = recent?.takeIf { measuredIn == networkEpoch }
+        val series = if (measured != null) {
+            container.api.warmUp(settings.proxy, timeoutMs = 1_200)
+            PingSeries(measured.samplesMs, measured.lost)
+        } else {
+            container.api.roundTrips(settings.proxy, samples = LATE_SAMPLES, timeoutMs = 1_200, budgetMs = 3_500)
+        }
+        val rtt = series.samplesMs.minOrNull()
         withTimeoutOrNull(1_000) { backup.await() }
         val landing = container.settingsStore.landingMs()
         val advance = when {
@@ -502,7 +571,10 @@ class UnlockService : Service() {
             else -> SubmitTiming.DEFAULT_ADVANCE_MS
         } + serverShift - if (settings.autoDelay && status?.isRefused == true) BLOCK_END_MARGIN_MS else 0
         val target = midnight.minusMillis(advance.toLong())
-        samples.takeIf { it.isNotEmpty() }?.let { container.timing.value = linkTiming(it, advance, clock).copy(clockShiftMs = serverShift) }
+        if (rtt != null) {
+            val transport = measured?.transport ?: readNetwork(this, settings.proxy).transport
+            container.record(linkTiming(series, advance, clock, transport).copy(clockShiftMs = serverShift))
+        }
         DebugLog.add("Випередження: $advance мс (${if (settings.autoDelay) "авто, прихід через $landing мс після півночі, поправка годинника $serverShift мс" else "вручну"})")
         // Людина могла ввійти знову вже після останньої перевірки.
         val credentials = container.settingsStore.current().credentials
@@ -662,14 +734,25 @@ class UnlockService : Service() {
     /**
      * Чекає на момент за точним годинником. Відлік у сповіщенні веде система,
      * тому будити телефон заради тексту не треба.
+     *
+     * Доки телефон спить, таймери процесу стоять, тож далекий момент стереже
+     * ще й будильник: він будить очікування через [pokes], а якщо процес уже
+     * вбито — запускає службу знову.
      */
     private suspend fun waitUntil(clock: ClockAnchor, moment: Instant, midnight: Instant) {
+        var guarded = false
         while (true) {
             val leftMs = clock.nanosUntil(moment) / 1_000_000
             if (leftMs <= 0) return
             val toMidnightMs = clock.nanosUntil(midnight) / 1_000_000
-            if (toMidnightMs <= WakeGuard.AWAKE_MS) stayAwake()
-            delay(minOf(leftMs, if (toMidnightMs > WakeGuard.AWAKE_MS) 15_000L else 1_000L))
+            val near = toMidnightMs <= WakeGuard.AWAKE_MS
+            if (near) stayAwake()
+            if (!guarded && !near) {
+                WakeGuard.guard(this, leftMs)
+                guarded = true
+            }
+            val poked = withTimeoutOrNull(minOf(leftMs, if (near) NEAR_STEP_MS else FAR_STEP_MS)) { pokes.receive() }
+            if (poked != null) guarded = false
         }
     }
 
@@ -845,164 +928,7 @@ class UnlockService : Service() {
 
     private fun t(uk: String, en: String, zh: String = en) = pickLang(language, uk, en, zh)
 
-    private fun notificationMessage(message: String): String {
-        if (language == "zh") return notificationMessageZh(message)
-        if (language != "en") return message
-        if (message.contains(". Випередження: ")) {
-            val (status, measurement) = message.split(". Випередження: ", limit = 2)
-            return buildString {
-                append(notificationMessage(status))
-                append(". Advance: ")
-                append(measurement.replace("середній RTT", "average RTT").replace("мс", "ms"))
-            }
-        }
-        return when {
-            message.startsWith("🎉 ДОЗВІЛ Є! Доступ видано до ") ->
-                "🎉 PERMISSION GRANTED! Access granted until ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ видано до ")}"
-            message.startsWith("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ") ->
-                "🎉 PERMISSION GRANTED! Unlock access granted until ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ")}"
-            message.startsWith("🎉 ДОЗВІЛ Є! ") ->
-                "🎉 PERMISSION GRANTED! ${notificationMessage(message.removePrefix("🎉 ДОЗВІЛ Є! "))}"
-
-            message == "📋 Заявку не подано — можна подавати" ->
-                "📋 No application yet — you can apply"
-
-            message == "⛔ Акаунт створено менше 30 днів тому" ->
-                "⛔ The account was created less than 30 days ago"
-            message.startsWith("⛔ Помилка акаунта. Повторіть після ") ->
-                "⛔ Account error. Retry after ${message.removePrefix("⛔ Помилка акаунта. Повторіть після ")}"
-
-            message.startsWith("Доступ до розблокування вже отримано до ") ->
-                "Unlock access is already available until ${message.removePrefix("Доступ до розблокування вже отримано до ")}"
-            message.startsWith("Помилка акаунта. Повторіть після ") ->
-                "Account error. Retry after ${message.removePrefix("Помилка акаунта. Повторіть після ")}"
-            message.startsWith("Ліміт заявок вичерпано. Повторіть після ") ->
-                "Application limit reached. Retry after ${message.removePrefix("Ліміт заявок вичерпано. Повторіть після ")}"
-            message.startsWith("Помилка перевірки: ") ->
-                "Check failed: ${message.removePrefix("Помилка перевірки: ")}"
-            message.startsWith("Помилка проксі: ") ->
-                "Proxy error: ${message.removePrefix("Помилка проксі: ")}"
-            message.startsWith("Повторю завтра. ") ->
-                "Will retry tomorrow. ${notificationMessage(message.removePrefix("Повторю завтра. "))}"
-            message.startsWith("Мережева спроба ") ->
-                "Network attempt ${message.removePrefix("Мережева спроба ")}"
-            message.startsWith("Помилка: ") ->
-                "Error: ${message.removePrefix("Помилка: ")}"
-
-            message == "Телефон зупинив застосунок, і вікно подання пропущено. Чекаю на наступне." ->
-                "The phone stopped the app and the window was missed. Waiting for the next one."
-            message == "Підготовка…" -> "Preparing…"
-            message == "Готово до запуску" -> "Ready to start"
-            message == "Перевіряю стан акаунта…" -> "Checking account status…"
-            message == "Перевіряю фактичний статус акаунта…" -> "Checking actual account status…"
-            message == "Чекаю на вікно подання" -> "Waiting for submission window"
-            message == "Прогріваю з’єднання…" -> "Warming up connection…"
-            message == "Надсилаю заявку…" -> "Submitting application…"
-            message == "Зупинено" -> "Stopped"
-            message == "Зупинено користувачем" -> "Stopped by user"
-            message == "Мережева помилка" -> "Network error"
-            message == "Дані збережено локально" -> "Data saved locally"
-            message == "Спочатку вкажіть serviceToken і deviceId" -> "Enter serviceToken and deviceId first"
-            message == "Спочатку вкажіть дані акаунта" -> "Enter account details first"
-            message == "Можна подати заявку" -> "You can submit an application"
-            message == "Акаунт створено менше 30 днів тому" -> "The account was created less than 30 days ago"
-            message == "Заявку успішно подано" -> "Application submitted successfully"
-            message == "Доступ успішно отримано! (Xiaomi повернула відповідь про ліміт, але доступ активовано)" -> "Access granted! (Xiaomi returned quota error, but access is active)"
-            message == "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…" -> "Xiaomi did not confirm the application explicitly. Checking account status…"
-            message.startsWith("Xiaomi не підтвердила заявку. Статус акаунта: ") ->
-                "Xiaomi did not confirm the application. Account status: " +
-                    message.removePrefix("Xiaomi не підтвердила заявку. Статус акаунта: ")
-            message.startsWith("Xiaomi не назвала результат (") ->
-                "Xiaomi did not report a result (${message.removePrefix("Xiaomi не назвала результат (").substringBefore(")")}). Checking account status…"
-            message.startsWith("Xiaomi повернула незнайомий статус (") ->
-                "Xiaomi returned an unknown status (${message.removePrefix("Xiaomi повернула незнайомий статус (").substringBefore(")")}). Check the application in Mi Community"
-            message == "Порожня відповідь сервера" -> "Empty server response"
-            message == "Невідома відповідь Xiaomi" -> "Unknown Xiaomi response"
-            else -> localizedMessage(message, "en")
-        }
-    }
-
-    private fun notificationMessageZh(message: String): String {
-        if (message.contains(". Випередження: ")) {
-            val (status, measurement) = message.split(". Випередження: ", limit = 2)
-            return buildString {
-                append(notificationMessageZh(status))
-                append("。提前量：")
-                append(measurement.replace("середній RTT", "平均 RTT").replace("мс", "ms"))
-            }
-        }
-        return when {
-            message.startsWith("⏳ Дозвіл є, залишилося ") ->
-                "⏳ 已获解锁资格，还需等待 ${message.removePrefix("⏳ Дозвіл є, залишилося ").replace(" год", " 小时")}"
-            message == "🎉 ДОЗВІЛ Є — можна розблокувати" ->
-                "🎉 已获解锁资格 — 可以开始解锁"
-            message.startsWith("🎉 ДОЗВІЛ Є! Доступ видано до ") ->
-                "🎉 已获解锁资格！有效期至 ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ видано до ")}"
-            message.startsWith("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ") ->
-                "🎉 已获解锁资格！解锁权限有效期至 ${message.removePrefix("🎉 ДОЗВІЛ Є! Доступ до розблокування видано до ")}"
-            message.startsWith("🎉 ДОЗВІЛ Є! ") ->
-                "🎉 已获解锁资格！${notificationMessageZh(message.removePrefix("🎉 ДОЗВІЛ Є! "))}"
-
-            message == "📋 Заявку не подано — можна подавати" ->
-                "📋 尚未提交申请 — 可以申请"
-
-            message == "⛔ Акаунт створено менше 30 днів тому" ->
-                "⛔ 账号注册时间不足 30 天"
-            message.startsWith("⛔ Помилка акаунта. Повторіть після ") ->
-                "⛔ 账号受限，请在 ${message.removePrefix("⛔ Помилка акаунта. Повторіть після ")} 后重试"
-
-            message.startsWith("Доступ до розблокування вже отримано до ") ->
-                "已获得解锁资格，有效期至 ${message.removePrefix("Доступ до розблокування вже отримано до ")}"
-            message.startsWith("Помилка акаунта. Повторіть після ") ->
-                "账号受限，请在 ${message.removePrefix("Помилка акаунта. Повторіть після ")} 后重试"
-            message.startsWith("Ліміт заявок вичерпано. Повторіть після ") ->
-                "今日申请名额已满，请在 ${message.removePrefix("Ліміт заявок вичерпано. Повторіть після ")} 后重试"
-            message.startsWith("Помилка перевірки: ") ->
-                "检查失败：${message.removePrefix("Помилка перевірки: ")}"
-            message.startsWith("Помилка проксі: ") ->
-                "代理错误：${message.removePrefix("Помилка проксі: ")}"
-            message.startsWith("Повторю завтра. ") ->
-                "明天将再次尝试。${notificationMessageZh(message.removePrefix("Повторю завтра. "))}"
-            message.startsWith("Мережева спроба ") ->
-                "网络重试 ${message.removePrefix("Мережева спроба ")}"
-            message.startsWith("Помилка: ") ->
-                "错误：${message.removePrefix("Помилка: ")}"
-
-            message == "Телефон зупинив застосунок, і вікно подання пропущено. Чекаю на наступне." ->
-                "手机中止了应用，已错过提交窗口，正在等待下一次。"
-            message == "Підготовка…" -> "准备中…"
-            message == "Готово до запуску" -> "准备就绪"
-            message == "Перевіряю стан акаунта…" -> "正在检查账号状态…"
-            message == "Перевіряю фактичний статус акаунта…" -> "正在复查实际账号状态…"
-            message == "Чекаю на вікно подання" -> "正在等待申请窗口"
-            message == "Прогріваю з’єднання…" -> "正在预热连接…"
-            message == "Надсилаю заявку…" -> "正在提交申请…"
-            message == "Зупинено" -> "已停止"
-            message == "Зупинено користувачем" -> "用户已停止"
-            message == "Мережева помилка" -> "网络错误"
-            message == "Дані збережено локально" -> "数据已保存在本地"
-            message == "Спочатку вкажіть serviceToken і deviceId" -> "请先填写 serviceToken 和 deviceId"
-            message == "Спочатку вкажіть дані акаунта" -> "请先登录小米账号"
-            message == "Можна подати заявку" -> "可以提交申请"
-            message == "Акаунт створено менше 30 днів тому" -> "账号注册时间不足 30 天"
-            message == "Заявку успішно подано" -> "解锁申请提交成功"
-            message == "Доступ успішно отримано! (Xiaomi повернула відповідь про ліміт, але доступ активовано)" -> "已成功获得解锁资格！（小米返回名额提示，但权限已激活）"
-            message == "Xiaomi не підтвердила заявку явно. Перевіряю статус акаунта…" -> "小米未明确确认申请，正在检查账号状态…"
-            message.startsWith("Xiaomi не підтвердила заявку. Статус акаунта: ") ->
-                "小米未确认申请。账号状态：" +
-                    notificationMessageZh(message.removePrefix("Xiaomi не підтвердила заявку. Статус акаунта: "))
-            message.startsWith("Xiaomi не підтвердила заявку. ") ->
-                "小米未确认申请。" +
-                    notificationMessageZh(message.removePrefix("Xiaomi не підтвердила заявку. "))
-            message.startsWith("Xiaomi не назвала результат (") ->
-                "小米未返回明确结果（${message.removePrefix("Xiaomi не назвала результат (").substringBefore(")")}），正在复查账号状态…"
-            message.startsWith("Xiaomi повернула незнайомий статус (") ->
-                "小米返回未知状态（${message.removePrefix("Xiaomi повернула незнайомий статус (").substringBefore(")")}），请在小米社区查看申请结果"
-            message == "Порожня відповідь сервера" -> "服务器返回空响应"
-            message == "Невідома відповідь Xiaomi" -> "未知的小米服务器响应"
-            else -> localizedMessage(message, "zh")
-        }
-    }
+    private fun notificationMessage(message: String): String = localizedMessage(message, language)
 
     private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
         this,
@@ -1045,6 +971,9 @@ class UnlockService : Service() {
     }
 
     override fun onDestroy() {
+        // Службу зняла система: повертаємося за кілька секунд, а не аж за годину до півночі.
+        if (runJob?.isActive == true && !stopRequested && waitingFor != null) WakeGuard.reviveSoon(this)
+        unwatchNetwork()
         runJob?.cancel()
         letSleep()
         scope.cancel()
@@ -1091,7 +1020,8 @@ class UnlockService : Service() {
 
         /** За скільки до півночі міряємо затримку: щохвилини, доки не почнеться підготовка. */
         private val LIVE_SECONDS = listOf(240L, 180L, 120L)
-        private const val LIVE_SAMPLES = 3
+        private const val LIVE_SAMPLES = 5
+        private const val LATE_SAMPLES = 4
         private const val RENEW_TIMEOUT_MS = 60_000L
         private const val RESYNC_TIMEOUT_MS = 20_000L
         private const val SERVER_CLOCK_SECONDS = 38L
@@ -1102,11 +1032,14 @@ class UnlockService : Service() {
 
         /** Блокування скінчилося саме цієї півночі: прийти зарано гірше, ніж трохи запізнитися. */
         private const val BLOCK_END_MARGIN_MS = 200
+        private const val OFFLINE_MESSAGE = "Немає інтернету. Увімкніть мережу до надсилання."
         private const val WAITING_MESSAGE = "Чекаю на вікно подання"
         private const val WARM_SECONDS = 9L
 
         /** Пізніше заміру не починаємо: на повільній мережі він тривав би до самої підготовки. */
         private const val FIX_SECONDS = 20L
+        private const val NEAR_STEP_MS = 5_000L
+        private const val FAR_STEP_MS = 5 * 60_000L
         private const val AWAKE_SLACK_MS = 30_000L
         private const val HURRY_CHECK_MS = 20_000L
         private const val FULL_CHECK_MS = 180_000L

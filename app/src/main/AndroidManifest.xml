@@ -23,6 +23,9 @@
     <!-- Оновлення з GitHub: файл ставить система, і вона питає людину. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Оновлення поверх версії, яку поставив сам застосунок, Android 12+ може провести без запиту. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <application
         android:name=".MiUnlockApp"
         android:allowBackup="false"
@@ -58,6 +61,10 @@
             android:name=".service.QrLoginService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".update.InstallReceiver"
+            android:exported="false" />
 
         <!-- Віддає системі лише теку з завантаженим оновленням. -->
         <provider

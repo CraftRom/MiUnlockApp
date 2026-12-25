@@ -9,10 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,17 +19,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.domain.AccountCheck
 import com.miunlock.app.domain.AppState
+import com.miunlock.app.domain.LinkGrade
 import com.miunlock.app.domain.LinkTiming
+import com.miunlock.app.domain.LinkTip
+import com.miunlock.app.domain.NetworkConditions
+import com.miunlock.app.domain.PowerState
 import com.miunlock.app.domain.ReadinessFacts
 import com.miunlock.app.domain.ReadyCheck
 import com.miunlock.app.domain.ReadyItem
 import com.miunlock.app.domain.ReadyLevel
+import com.miunlock.app.domain.Transport
+import com.miunlock.app.domain.linkTips
+import com.miunlock.app.ui.theme.AppIcons
 import com.miunlock.app.ui.theme.statusColors
 import java.time.Duration
 import java.time.Instant
@@ -61,15 +64,14 @@ internal fun rememberPhoneFacts(): PhoneFacts {
     return remember { PhoneFacts.read(context) }
 }
 
-internal fun readiness(state: AppState, network: NetworkConditions, backgroundReady: Boolean, phone: PhoneFacts) = ReadinessFacts(
+internal fun readiness(state: AppState, network: NetworkConditions, power: PowerState, backgroundReady: Boolean, phone: PhoneFacts) = ReadinessFacts(
     account = state.account,
     region = state.settings.accountRegion,
     session = state.settings.session,
-    offline = network.offline,
-    vpn = network.vpn,
-    privateDns = network.privateDns,
-    proxy = network.proxy,
+    network = network,
     timing = state.timing,
+    links = state.links,
+    power = power,
     backgroundReady = backgroundReady,
     firmwareRegion = phone.firmwareRegion,
     simReady = phone.simReady,
@@ -91,7 +93,7 @@ internal fun ReadinessCard(facts: ReadinessFacts, now: Instant, running: Boolean
     }
     SectionCard(
         tr("Готовність до подачі", "Readiness to apply", "申请准备情况"),
-        icon = if (obstacles.isEmpty()) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+        icon = if (obstacles.isEmpty()) AppIcons.Ready else AppIcons.NotReady,
         trailing = {
             TextButton(onClick = { open = !open }) {
                 Text(if (open) tr("Згорнути", "Collapse", "收起") else tr("Усі умови", "All conditions", "全部条件"))
@@ -113,10 +115,11 @@ internal fun ReadinessCard(facts: ReadinessFacts, now: Instant, running: Boolean
 private fun ReadyRow(check: ReadyCheck, facts: ReadinessFacts, now: Instant, onSettings: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val (icon, tint) = when (check.level) {
-        ReadyLevel.OK -> Icons.Filled.CheckCircle to MaterialTheme.statusColors.success
-        ReadyLevel.PROBLEM -> Icons.Filled.Warning to colors.error
-        ReadyLevel.WARNING -> Icons.Filled.Warning to colors.tertiary
-        ReadyLevel.UNKNOWN, ReadyLevel.INFO -> Icons.Filled.Info to colors.onSurfaceVariant
+        ReadyLevel.OK -> AppIcons.Done to MaterialTheme.statusColors.success
+        ReadyLevel.PROBLEM -> AppIcons.Error to colors.error
+        ReadyLevel.WARNING -> AppIcons.Warning to colors.tertiary
+        ReadyLevel.UNKNOWN -> AppIcons.Unknown to colors.onSurfaceVariant
+        ReadyLevel.INFO -> AppIcons.About to colors.onSurfaceVariant
     }
     Row(Modifier.fillMaxWidth()) {
         Icon(icon, levelName(check.level), Modifier.padding(end = 12.dp), tint = tint)
@@ -140,7 +143,7 @@ private fun levelName(level: ReadyLevel) = when (level) {
 }
 
 @Composable
-private fun itemName(item: ReadyItem) = when (item) {
+internal fun itemName(item: ReadyItem) = when (item) {
     ReadyItem.ACCOUNT -> tr("Стан акаунта", "Account status", "账号状态")
     ReadyItem.REGION -> tr("Регіон акаунта", "Account region", "账号地区")
     ReadyItem.SESSION -> tr("Сесія Xiaomi", "Xiaomi session", "小米会话")
@@ -148,6 +151,7 @@ private fun itemName(item: ReadyItem) = when (item) {
     ReadyItem.DELAY -> tr("Затримка до Xiaomi", "Delay to Xiaomi", "到小米的延迟")
     ReadyItem.CLOCK -> tr("Точний час", "Exact time", "精确时间")
     ReadyItem.BACKGROUND -> tr("Робота у фоні", "Background work", "后台运行")
+    ReadyItem.POWER -> tr("Живлення", "Power", "电源")
     ReadyItem.FIRMWARE -> tr("Прошивка телефона", "Phone firmware", "手机固件")
     ReadyItem.SIM -> tr("SIM-картка", "SIM card", "SIM 卡")
 }
@@ -158,15 +162,17 @@ private fun detail(check: ReadyCheck, facts: ReadinessFacts, now: Instant): Stri
     ReadyItem.REGION -> regionDetail(facts.region)
     ReadyItem.SESSION -> sessionDetail(facts, now)
     ReadyItem.NETWORK -> networkDetail(facts)
-    ReadyItem.DELAY -> facts.timing?.let { "RTT ${it.rttMs} ${ms()}, " + tr("розкид", "spread", "波动") + " ${it.jitterMs} ${ms()}" +
-        if (check.level == ReadyLevel.WARNING) tr(". Мережа повільна або нестабільна: спробуйте іншу.", ". The network is slow or unstable: try another one.", "。网络较慢或不稳定，请尝试其他网络。") else "" }
-        ?: notChecked()
+    ReadyItem.DELAY -> facts.timing?.let { timing ->
+        val tips = linkTips(timing, facts.network, facts.links).map { tipText(it) }
+        (listOf("${gradeName(timing.grade)}: ${linkNumbers(timing)}") + tips).joinToString("\n")
+    } ?: notChecked()
     ReadyItem.CLOCK -> clockDetail(facts.timing)
     ReadyItem.BACKGROUND -> if (check.level == ReadyLevel.OK) tr("Дозволено", "Allowed", "已允许") else tr(
         "Телефон може зупинити очікування. Дозвольте роботу у фоні.",
         "The phone may stop the wait. Allow background work.",
         "手机可能会中止等待，请允许后台运行。",
     )
+    ReadyItem.POWER -> powerDetail(facts.power)
     ReadyItem.FIRMWARE -> firmwareDetail(facts.firmwareRegion)
     ReadyItem.SIM -> if (facts.simReady == true) tr("Працює", "Ready", "可用") else tr(
         "Для заявки не потрібна. Без SIM і мобільного інтернету акаунт потім не прив’язати до телефона.",
@@ -248,14 +254,38 @@ private fun renewal() = tr(
 @Composable
 private fun networkDetail(facts: ReadinessFacts): String = listOfNotNull(
     tr("Немає інтернету: увімкніть його до надсилання.", "No internet: turn it on before sending.", "没有网络：请在提交前联网。")
-        .takeIf { facts.offline },
+        .takeIf { facts.network.offline },
+    tr(
+        "Мережа просить увійти на своїй сторінці. Зробіть це або ввімкніть іншу мережу.",
+        "The network asks you to sign in on its page. Do it or switch to another network.",
+        "该网络需要在网页上登录，请完成登录或切换网络。",
+    ).takeIf { facts.network.captive },
+    tr(
+        "Android не підтвердив, що в цій мережі є інтернет. Перевірте її або ввімкніть іншу.",
+        "Android has not confirmed internet access on this network. Check it or switch to another one.",
+        "系统未能确认该网络可访问互联网，请检查或切换网络。",
+    ).takeIf { facts.network.unverified && !facts.network.captive },
     tr("Вимкніть VPN: через нього Xiaomi відповідає помилкою акаунта.", "Turn off the VPN: it makes Xiaomi answer with an account error.", "请关闭 VPN：否则小米可能返回账号错误。")
-        .takeIf { facts.vpn },
+        .takeIf { facts.network.vpn },
     tr("Поверніть приватний DNS у режим «Автоматично».", "Set Private DNS back to “Automatic”.", "请将私人 DNS 改回“自动”。")
-        .takeIf { facts.privateDns },
+        .takeIf { facts.network.privateDns },
     tr("Вимкніть проксі, якщо без нього Xiaomi доступна.", "Turn off the proxy if Xiaomi is reachable without it.", "如可直连小米，请关闭代理。")
-        .takeIf { facts.proxy },
+        .takeIf { facts.network.proxy },
 ).joinToString("\n").ifEmpty { tr("Інтернет є, VPN, проксі й власного DNS немає", "Online, no VPN, proxy or custom DNS", "已联网，未使用 VPN、代理或自定义 DNS") }
+
+@Composable
+private fun powerDetail(power: PowerState): String = listOfNotNull(
+    power.percent?.takeIf { power.isLow }?.let {
+        tr("Заряду лишилося $it%. Поставте телефон на зарядку.", "Battery at $it%. Plug the phone in.", "电量剩余 $it%，请接上充电器。")
+    },
+    tr(
+        "Вимкніть режим енергозбереження: він обмежує мережу й роботу у фоні.",
+        "Turn off power saving: it restricts the network and background work.",
+        "请关闭省电模式：它会限制网络和后台运行。",
+    ).takeIf { power.saver },
+).joinToString("\n").ifEmpty {
+    if (power.charging) tr("Телефон заряджається", "The phone is charging", "正在充电") else tr("Заряду достатньо", "The charge is sufficient", "电量充足")
+}
 
 @Composable
 private fun clockDetail(timing: LinkTiming?): String {
@@ -313,17 +343,70 @@ private fun ManualConditions() {
     )
 }
 
-/** Затримка на цю мить і випередження, з яким піде заявка. */
 @Composable
-internal fun LiveDelay(timing: LinkTiming?, manualAdvanceMs: Int?) {
+private fun gradeName(grade: LinkGrade) = when (grade) {
+    LinkGrade.EXCELLENT -> tr("Відмінне з’єднання", "Excellent connection", "连接极佳")
+    LinkGrade.GOOD -> tr("Добре з’єднання", "Good connection", "连接良好")
+    LinkGrade.FAIR -> tr("Нестійке з’єднання", "Unsteady connection", "连接不稳定")
+    LinkGrade.POOR -> tr("Погане з’єднання", "Poor connection", "连接较差")
+}
+
+@Composable
+private fun linkNumbers(timing: LinkTiming): String = listOfNotNull(
+    "${timing.rttMs} ${ms()}",
+    tr("розкид", "spread", "波动") + " ${timing.jitterMs} ${ms()}",
+    (tr("втрачено", "lost", "丢失") + " ${timing.lossPercent}%").takeIf { timing.lost > 0 },
+).joinToString(", ")
+
+@Composable
+private fun networkName(transport: Transport) = when (transport) {
+    Transport.WIFI -> "Wi-Fi"
+    Transport.CELLULAR -> tr("мобільний інтернет", "mobile data", "移动数据")
+    Transport.ETHERNET -> tr("кабель", "Ethernet", "有线网络")
+    Transport.OTHER -> tr("інша мережа", "another network", "其他网络")
+}
+
+@Composable
+private fun tipText(tip: LinkTip): String = when (tip) {
+    LinkTip.Remeasure -> tr(
+        "Мережу змінено після заміру. Виміряйте знову.",
+        "The network has changed since the measurement. Measure again.",
+        "测量后网络已更换，请重新测量。",
+    )
+    is LinkTip.Switch -> {
+        val name = tip.better.transport?.let { networkName(it) }.orEmpty()
+        val numbers = linkNumbers(tip.better)
+        tr("Краще перейти на $name: там $numbers.", "Better switch to $name: $numbers there.", "建议切换到$name：$numbers。")
+    }
+    LinkTip.WeakSignal -> tr("Слабкий сигнал Wi-Fi: піднесіть телефон до роутера.", "Weak Wi-Fi signal: move the phone closer to the router.", "Wi-Fi 信号弱：请靠近路由器。")
+    LinkTip.SlowBand -> tr("Wi-Fi працює на 2,4 ГГц. Якщо роутер має мережу 5 ГГц, виберіть її.", "Wi-Fi is on 2.4 GHz. If the router has a 5 GHz network, choose it.", "当前为 2.4 GHz Wi-Fi，如路由器支持 5 GHz，请选择 5 GHz。")
+    is LinkTip.Compare -> networkName(tip.with).let {
+        tr("Для порівняння ввімкніть $it і виміряйте ще раз.", "To compare, turn on $it and measure again.", "请切换到${it}后再次测量以作比较。")
+    }
+}
+
+/** Якість з’єднання, поради до неї та випередження, з яким піде заявка. */
+@Composable
+internal fun LiveDelay(facts: ReadinessFacts, manualAdvanceMs: Int?) {
+    val timing = facts.timing
     if (timing == null) {
         BodyText(tr("Затримку ще не виміряно.", "The delay has not been measured yet.", "尚未测量延迟。"))
         return
     }
     val unit = ms()
-    val at = Instant.ofEpochMilli(timing.atMs).atZone(ZoneId.systemDefault()).format(SECONDS)
+    val color = when (timing.grade) {
+        LinkGrade.EXCELLENT, LinkGrade.GOOD -> MaterialTheme.statusColors.success
+        LinkGrade.FAIR -> MaterialTheme.colorScheme.tertiary
+        LinkGrade.POOR -> MaterialTheme.colorScheme.error
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(AppIcons.Signal, null, tint = color)
+        Text(gradeName(timing.grade), style = MaterialTheme.typography.titleSmall, color = color)
+    }
+    timing.transport?.let { Fact(tr("Мережа", "Network", "网络"), networkName(it)) }
     Fact(tr("Затримка туди й назад", "Round trip", "往返延迟"), "${timing.rttMs} $unit")
     Fact(tr("Розкид", "Spread", "波动"), "${timing.jitterMs} $unit")
+    if (timing.lost > 0) Fact(tr("Втрачено запитів", "Requests lost", "丢失请求"), "${timing.lossPercent}%")
     Fact(
         tr("Заявка піде", "Sending", "发送时刻"),
         (manualAdvanceMs ?: timing.advanceMs).let {
@@ -331,7 +414,11 @@ internal fun LiveDelay(timing: LinkTiming?, manualAdvanceMs: Int?) {
         },
     )
     timing.clockShiftMs?.let { Fact(tr("Поправка на годинник Xiaomi", "Xiaomi clock correction", "小米时钟校正"), "$it $unit") }
-    Fact(tr("Виміряно", "Measured", "测量时间"), at)
+    Fact(tr("Виміряно", "Measured", "测量时间"), Instant.ofEpochMilli(timing.atMs).atZone(ZoneId.systemDefault()).format(SECONDS))
+    facts.links.values.filter { it.transport != timing.transport }.forEach { other ->
+        other.transport?.let { Fact(tr("Для порівняння: ", "For comparison: ", "对比：") + networkName(it), linkNumbers(other)) }
+    }
+    linkTips(timing, facts.network, facts.links).forEach { BodyText("• ${tipText(it)}") }
 }
 
 @Composable

@@ -8,12 +8,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,13 +23,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
-import com.miunlock.app.R
 import androidx.compose.ui.unit.dp
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
+import com.miunlock.app.ui.theme.AppIcons
 import com.miunlock.app.unlock.UnlockApi
 import com.miunlock.app.unlock.UnlockStep
 
@@ -59,8 +51,8 @@ internal fun UnlockScreenContent(
         title = tr("Розблокування", "Bootloader unlock", "解锁 Bootloader"),
         onBack = onBack,
         actions = {
-            IconButton(onClick = onConsole) { Icon(Icons.AutoMirrored.Filled.List, tr("Журнал", "Log", "日志")) }
-            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, tr("Налаштування", "Settings", "设置")) }
+            IconButton(onClick = onConsole) { Icon(AppIcons.Log, tr("Журнал", "Log", "日志")) }
+            IconButton(onClick = onSettings) { Icon(AppIcons.Settings, tr("Налаштування", "Settings", "设置")) }
         },
         // Унизу завжди наступний крок: увійти, знайти телефон, розблокувати.
         bottomActions = {
@@ -153,7 +145,7 @@ private fun UnlockStatus(state: UnlockUiState) {
 private fun ConfirmDialog(confirm: UnlockUiState.ClearConfirm, onAnswer: (Boolean) -> Unit) {
     AlertDialog(
         onDismissRequest = { onAnswer(false) },
-        icon = { Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.error) },
+        icon = { Icon(AppIcons.Warning, null, tint = MaterialTheme.colorScheme.error) },
         title = {
             Text(
                 if (confirm.cleanOrNot) {
@@ -205,7 +197,7 @@ private fun ConfirmDialog(confirm: UnlockUiState.ClearConfirm, onAnswer: (Boolea
 private fun AccountCard(state: UnlockUiState, onLogin: () -> Unit) {
     val session = state.session
     if (!session.isValid) {
-        SectionCard(tr("Потрібен вхід", "Sign-in required", "需要登录"), icon = Icons.Filled.AccountCircle) {
+        SectionCard(tr("Потрібен вхід", "Sign-in required", "需要登录"), icon = AppIcons.Account) {
             BodyText(
                 tr(
                     "Увійдіть у той самий Mi Account, який прив’язано до телефона. Це окремий вхід: сесія з подання заявки тут не підходить.",
@@ -216,7 +208,7 @@ private fun AccountCard(state: UnlockUiState, onLogin: () -> Unit) {
         }
         return
     }
-    SectionCard(tr("Акаунт підключено", "Account connected", "账号已连接"), icon = Icons.Filled.AccountCircle, trailing = {
+    SectionCard(tr("Акаунт підключено", "Account connected", "账号已连接"), icon = AppIcons.Account, trailing = {
         TextButton(onClick = onLogin, enabled = !state.running) { Text(tr("Змінити", "Change", "更换")) }
     }) {
         BodyText("ID ${session.userId} · ${zoneLabel(session.zone)}")
@@ -230,7 +222,7 @@ private fun DeviceCard(state: UnlockUiState) {
             if (state.hasDevice) tr("Пристрій підключено", "Device connected", "设备已连接")
             else tr("Пристрій не підключено", "No device connected", "未连接设备")
         },
-        icon = ImageVector.vectorResource(R.drawable.ic_smartphone),
+        icon = AppIcons.Phone,
     ) {
         BodyText(
             if (state.hasDevice) {
@@ -316,7 +308,7 @@ internal fun UnlockSettingsScreen(
 ) {
     AppScaffold(title = tr("Налаштування розблокування", "Unlock settings", "解锁设置"), onBack = onBack) {
         item {
-            SectionCard(tr("Зона сервера", "Server zone", "服务器区域"), icon = Icons.Filled.Place) {
+            SectionCard(tr("Зона сервера", "Server zone", "服务器区域"), icon = AppIcons.Zone) {
                 BodyText(
                     tr(
                         "Вибирається за регіоном акаунта. Змінюйте, лише якщо сервер відповідає помилкою.",
@@ -347,7 +339,7 @@ internal fun UnlockSettingsScreen(
             }
         }
         item {
-            SectionCard(tr("Проксі для розблокування", "Unlock proxy", "解锁代理"), icon = ImageVector.vectorResource(R.drawable.ic_language)) {
+            SectionCard(tr("Проксі для розблокування", "Unlock proxy", "解锁代理"), icon = AppIcons.Proxy) {
                 ProxyFields(
                     saved = state.proxy,
                     // Вимкнення діє одразу, а адресу зберігає кнопка.

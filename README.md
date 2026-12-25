@@ -39,7 +39,8 @@ Unlock mode:
 Application mode:
 
 - Sign in with a Xiaomi Account directly in the app; QR sign-in for the request mode, code sign-in for the unlock mode.
-- “Readiness to apply” card: account status and region, session, network (VPN, private DNS, proxy), delay, exact time, background work, firmware and SIM. Conditions the app cannot see are listed separately.
+- “Readiness to apply” card: account status and region, session, network (VPN, private DNS, proxy), delay, exact time, background work, power, firmware and SIM. Conditions the app cannot see are listed separately.
+- Connection quality before the night: delay, spread and lost requests, the type of network, a comparison of Wi-Fi with mobile data, and specific advice when the connection is unsteady.
 - The Xiaomi session is renewed without a password an hour before sending if it may not last until midnight; the old token is replaced only by a verified new one.
 - Automatic request advance from the measured delay to Xiaomi. The delay is measured again 4, 3 and 2 minutes before midnight and fixed about half a minute before it: nothing is measured right before sending. The current value is shown on screen.
 - Wait for the right time and send the application automatically.
@@ -51,10 +52,10 @@ Application mode:
 - Keep Xiaomi's last answer and its explanation on screen while waiting for the next quota.
 - Show local and Beijing time next to the quota countdown.
 - Optionally route Xiaomi Account sign-in, API checks, and the application request through an HTTP proxy.
-- Stay active in the background with the screen off.
+- Keep waiting in the background with the screen off: several system alarms wake the phone, the app comes back if the firmware stops it, and a change of network reopens the connection.
 - Show a live status in notifications, including a stop button.
 - Detailed log of every step with a “Copy full log” button — if something fails, the whole log is one tap away. The log survives restarts, and sign-in data in it is hidden.
-- In-app updates: a check at start and while waiting (can be turned off), release notes, download and the system installer. The file is verified against the GitHub checksum and the signature of the installed version; installation does not start less than 15 minutes before sending.
+- “App and updates” screen: a check at start and while waiting (can be turned off), release notes, download with progress and the system installer. The file is verified against the GitHub checksum and the signature of the installed version; installation does not start less than 15 minutes before sending.
 - Switch between Ukrainian, English and Chinese in the settings of either mode.
 - Keep account details on the device only.
 - Run on both 64-bit (arm64-v8a) and 32-bit (armeabi-v7a) ARM devices, as well as x86_64 (Chromebooks, emulators).
@@ -65,7 +66,7 @@ Application mode:
 2. Allow installation from the app you used to download the file.
 3. Install and open MiUnlockApp.
 
-After that the app tells you about new versions itself. On the first update Android asks you to allow it to install apps. You can also check manually in the settings.
+After that the app tells you about new versions itself. On the first update Android asks you to allow it to install apps. You can also check manually in **App and updates**.
 
 ## Compatibility
 

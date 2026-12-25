@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,13 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.miunlock.app.R
+import com.miunlock.app.ui.theme.AppIcons
 
 /** Вхід у Mi Account за паролем і кодом підтвердження. */
 @Composable
@@ -74,7 +71,7 @@ internal fun LoginScreen(
     ) {
         item { StatusBanner(if (working) Tone.ACTIVE else Tone.NEUTRAL, status) }
         item {
-            SectionCard(tr("Дані акаунта", "Account details", "账号信息"), icon = Icons.Filled.AccountCircle) {
+            SectionCard(tr("Дані акаунта", "Account details", "账号信息"), icon = AppIcons.Account) {
                 OutlinedTextField(
                     account,
                     onAccountChange,
@@ -130,7 +127,7 @@ private fun PasswordField(value: String, onChange: (String) -> Unit, enabled: Bo
         trailingIcon = {
             IconButton(onClick = { visible = !visible }) {
                 Icon(
-                    painterResource(if (visible) R.drawable.ic_eye_off else R.drawable.ic_eye),
+                    if (visible) AppIcons.Hide else AppIcons.Show,
                     if (visible) tr("Приховати пароль", "Hide password", "隐藏密码") else tr("Показати пароль", "Show password", "显示密码"),
                 )
             }

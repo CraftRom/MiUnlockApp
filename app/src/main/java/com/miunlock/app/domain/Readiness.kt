@@ -27,27 +27,12 @@ data class SessionInfo(
     }
 }
 
-/** Останній замір шляху до Xiaomi: з нього рахується момент надсилання. */
-data class LinkTiming(
-    val atMs: Long,
-    val samplesMs: List<Int>,
-    /** На скільки раніше півночі піде заявка; від’ємне — вже після неї. */
-    val advanceMs: Int,
-    /** Поправка на годинник Xiaomi; null — ще не звіряли. */
-    val clockShiftMs: Int? = null,
-    /** Наскільки годинник телефона випереджає точний час; null — NTP не відповів. */
-    val phoneClockMs: Long? = null,
-) {
-    val rttMs: Int get() = samplesMs.min()
-    val jitterMs: Int get() = samplesMs.max() - samplesMs.min()
-}
-
 /** Що Xiaomi каже про акаунт. */
 data class AccountCheck(val verdict: Verdict, val atMs: Long, val blockedUntil: Instant? = null) {
     enum class Verdict { GRANTED, CAN_APPLY, BLOCKED, TOO_NEW, NEEDS_LOGIN, UNKNOWN }
 }
 
-enum class ReadyItem { ACCOUNT, REGION, SESSION, NETWORK, DELAY, CLOCK, BACKGROUND, FIRMWARE, SIM }
+enum class ReadyItem { ACCOUNT, REGION, SESSION, NETWORK, DELAY, CLOCK, BACKGROUND, POWER, FIRMWARE, SIM }
 
 /** [INFO] — заявці не заважає, але знадобиться згодом. */
 enum class ReadyLevel { PROBLEM, WARNING, UNKNOWN, INFO, OK }
@@ -60,11 +45,11 @@ data class ReadinessFacts(
     /** Країна акаунта за відповіддю Xiaomi. */
     val region: String = "",
     val session: SessionInfo = SessionInfo(),
-    val offline: Boolean = false,
-    val vpn: Boolean = false,
-    val privateDns: Boolean = false,
-    val proxy: Boolean = false,
+    val network: NetworkConditions = NetworkConditions(),
     val timing: LinkTiming? = null,
+    /** Останній замір у кожній мережі цього телефона. */
+    val links: Map<Transport, LinkTiming> = emptyMap(),
+    val power: PowerState = PowerState(),
     val backgroundReady: Boolean = true,
     /** Регіон прошивки цього телефона; порожньо — не Xiaomi або назва незвична. */
     val firmwareRegion: String = "",
@@ -78,9 +63,14 @@ data class ReadinessFacts(
         ReadyCheck(ReadyItem.DELAY, delayLevel()),
         ReadyCheck(ReadyItem.CLOCK, clockLevel()),
         ReadyCheck(ReadyItem.BACKGROUND, if (backgroundReady) ReadyLevel.OK else ReadyLevel.WARNING),
+        ReadyCheck(ReadyItem.POWER, if (power.saver || power.isLow) ReadyLevel.WARNING else ReadyLevel.OK),
         ReadyCheck(ReadyItem.FIRMWARE, firmwareLevel()),
         ReadyCheck(ReadyItem.SIM, if (simReady == true) ReadyLevel.OK else ReadyLevel.INFO),
     ).sortedBy { it.level }
+
+    /** Те, що людина може виправити перед запуском; найважливіше — перше. */
+    fun obstacles(now: Instant): List<ReadyItem> = checks(now)
+        .filter { it.level <= ReadyLevel.WARNING && it.item in FIXABLE }.map { it.item }
 
     private fun accountLevel(now: Instant) = when (account?.verdict) {
         null, AccountCheck.Verdict.UNKNOWN, AccountCheck.Verdict.NEEDS_LOGIN -> ReadyLevel.UNKNOWN
@@ -104,14 +94,14 @@ data class ReadinessFacts(
     }
 
     private fun networkLevel() = when {
-        offline -> ReadyLevel.PROBLEM
-        vpn || privateDns || proxy -> ReadyLevel.WARNING
+        network.offline || network.captive -> ReadyLevel.PROBLEM
+        network.vpn || network.privateDns || network.proxy || network.unverified -> ReadyLevel.WARNING
         else -> ReadyLevel.OK
     }
 
     private fun delayLevel() = when {
-        timing == null -> ReadyLevel.UNKNOWN
-        timing.rttMs > SLOW_RTT_MS || timing.jitterMs > UNSTABLE_MS -> ReadyLevel.WARNING
+        timing == null || timing.isAbout(network) == false -> ReadyLevel.UNKNOWN
+        timing.grade >= LinkGrade.FAIR -> ReadyLevel.WARNING
         else -> ReadyLevel.OK
     }
 
@@ -130,8 +120,7 @@ data class ReadinessFacts(
     companion object {
         const val MAINLAND = "CN"
         const val INDIA = "IN"
-        private const val SLOW_RTT_MS = 800
-        private const val UNSTABLE_MS = 200
+        private val FIXABLE = setOf(ReadyItem.SESSION, ReadyItem.NETWORK, ReadyItem.DELAY, ReadyItem.BACKGROUND, ReadyItem.POWER)
         private val FIRMWARE = Regex("""\.[A-Z]{3}([A-Z]{2})[A-Z]{2}$""")
 
         /** Регіон у назві прошивки MIUI та HyperOS: `OS2.0.5.0.VNCMIXM` — MI, `…UNCCNXM` — CN. */

@@ -8,8 +8,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -24,17 +22,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.miunlock.app.domain.ApplyPlan
 import com.miunlock.app.domain.PlanStage
+import com.miunlock.app.domain.ReadyItem
+import com.miunlock.app.ui.theme.AppIcons
 import java.time.Duration
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** Що робити, щоб отримати дозвіл: головне зараз — одразу, решта розкривається. */
 @Composable
-internal fun PlanCard(plan: ApplyPlan, running: Boolean) {
+internal fun PlanCard(plan: ApplyPlan, running: Boolean, obstacles: List<ReadyItem> = emptyList()) {
     var open by rememberSaveable { mutableStateOf(false) }
     SectionCard(
         tr("Як отримати дозвіл", "How to get the permission", "如何获得资格"),
-        icon = Icons.AutoMirrored.Filled.List,
+        icon = AppIcons.Plan,
         trailing = {
             TextButton(onClick = { open = !open }) {
                 Text(if (open) tr("Згорнути", "Collapse", "收起") else tr("Весь план", "Full plan", "完整步骤"))
@@ -42,6 +42,18 @@ internal fun PlanCard(plan: ApplyPlan, running: Boolean) {
         },
     ) {
         BodyText(if (running) runningText(plan) ?: nowText(plan) else nowText(plan))
+        if (obstacles.isNotEmpty() && (plan.stage == PlanStage.READY || plan.stage == PlanStage.CHECK)) {
+            val names = obstacles.map { item -> itemName(item).replaceFirstChar { it.lowercase() } }.joinToString(", ")
+            Text(
+                tr(
+                    "До подачі виправте: $names. Як саме — у «Готовність до подачі».",
+                    "Fix before sending: $names. See “Readiness to apply”.",
+                    "提交前请处理：$names。详见“申请准备情况”。",
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         AnimatedVisibility(open) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Part(tr("Заздалегідь", "In advance", "提前准备"))
@@ -161,9 +173,9 @@ private fun nightSteps(plan: ApplyPlan): List<String> {
             "应用会提前一小时自动检查账号和会话。",
         ),
         tr(
-            "Вимкніть VPN, проксі та власний DNS. Виберіть мережу з меншою затримкою й розкидом: їх видно в «Момент надсилання».",
-            "Turn off VPN, proxy and custom DNS. Use the network with the lower delay and spread: see “Send timing”.",
-            "关闭 VPN、代理和自定义 DNS。请选择延迟和波动更小的网络，可在“发送时机”中查看。",
+            "Вимкніть VPN, проксі та власний DNS. Натисніть «Перевірити» через Wi-Fi, потім через мобільний інтернет: у «Момент надсилання» видно, яке з’єднання краще. Розкид важливіший за саму затримку.",
+            "Turn off VPN, proxy and custom DNS. Tap “Check” over Wi-Fi, then over mobile data: “Send timing” shows which connection is better. The spread matters more than the delay itself.",
+            "关闭 VPN、代理和自定义 DNS。分别在 Wi-Fi 和移动数据下点击“检查”，可在“发送时机”中比较哪个更好。波动比延迟本身更重要。",
         ),
         tr(
             "Поставте телефон на зарядку, не перемикайте мережу й не закривайте застосунок.",

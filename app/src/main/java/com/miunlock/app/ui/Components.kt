@@ -36,13 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -73,7 +66,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -86,9 +78,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.miunlock.app.R
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
+import com.miunlock.app.ui.theme.AppIcons
 import com.miunlock.app.ui.theme.statusColors
 
 private val ScreenPadding = 16.dp
@@ -128,7 +120,7 @@ fun AppScaffold(
                 navigationIcon = {
                     if (onBack != null) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Назад", "Back", "返回"))
+                            Icon(AppIcons.Back, tr("Назад", "Back", "返回"))
                         }
                     }
                 },
@@ -213,9 +205,40 @@ fun SectionCard(
     }
 }
 
+/** Картка без заголовка: рядки в ній ідуть від краю до краю. */
+@Composable
+fun PlainCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        content = content,
+    )
+}
+
+/** Рядок, що відкриває інший екран або виконує дію. */
+@Composable
+fun NavigationRow(title: String, subtitle: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            BodyText(subtitle)
+        }
+        Icon(AppIcons.Open, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** Картка-довідка: видно заголовок, текст розкривається за потреби. */
 @Composable
-fun ExpandableCard(title: String, icon: ImageVector = Icons.Filled.Info, content: @Composable ColumnScope.() -> Unit) {
+fun ExpandableCard(title: String, icon: ImageVector = AppIcons.Help, content: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     Card(
         shape = MaterialTheme.shapes.large,
@@ -234,7 +257,7 @@ fun ExpandableCard(title: String, icon: ImageVector = Icons.Filled.Info, content
         ) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             Text(title, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleMedium)
-            Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null)
+            Icon(if (open) AppIcons.Collapse else AppIcons.Expand, null)
         }
         AnimatedVisibility(open) {
             Column(
@@ -283,13 +306,14 @@ fun StatusBanner(
         Row(Modifier.padding(16.dp)) {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 when (tone) {
-                    Tone.WAITING -> Icon(ImageVector.vectorResource(R.drawable.ic_schedule), null)
+                    Tone.WAITING -> Icon(AppIcons.Waiting, null)
                     Tone.ACTIVE -> CircularProgressIndicator(
                         Modifier.size(20.dp), color = LocalContentColor.current, strokeWidth = 2.5.dp,
                     )
-                    Tone.SUCCESS -> Icon(Icons.Filled.CheckCircle, null)
-                    Tone.WARNING, Tone.ERROR -> Icon(Icons.Filled.Warning, null)
-                    Tone.NEUTRAL -> Icon(Icons.Filled.Info, null)
+                    Tone.SUCCESS -> Icon(AppIcons.Done, null)
+                    Tone.WARNING -> Icon(AppIcons.Warning, null)
+                    Tone.ERROR -> Icon(AppIcons.Error, null)
+                    Tone.NEUTRAL -> Icon(AppIcons.About, null)
                 }
             }
             Column(
@@ -343,7 +367,7 @@ fun ActionRow(title: String, status: String, done: Boolean, onClick: () -> Unit)
             )
         }
         Icon(
-            if (done) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+            if (done) AppIcons.Done else AppIcons.Warning,
             null,
             tint = if (done) MaterialTheme.statusColors.success else MaterialTheme.colorScheme.primary,
         )

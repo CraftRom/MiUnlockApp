@@ -25,8 +25,13 @@ internal object WakeGuard {
     /** Від цього моменту телефон не засинає до кінця подачі. */
     const val AWAKE_MS = 10 * 60_000L
 
-    /** За скільки до півночі будимо: перевірка, підготовка і страхувальний. */
-    val LEADS_MS = listOf(PREFLIGHT_MS, AWAKE_MS, 2 * 60_000L)
+    /** За скільки до півночі будимо: перевірка, підготовка і два страхувальні — навіть за 45 с служба ще встигає. */
+    val LEADS_MS = listOf(PREFLIGHT_MS, AWAKE_MS, 2 * 60_000L, 45_000L)
+
+    /** Рідше сторожити немає сенсу: про вбите очікування людина дізналася б запізно. */
+    private const val GUARD_EVERY_MS = 3 * 60 * 60_000L
+    private const val GUARD_MIN_MS = 60_000L
+    private const val GUARD_CODE = 11
 
     private const val REVIVE_CODE = 10
     private const val REVIVE_DELAY_MS = 5_000L
@@ -66,9 +71,19 @@ internal object WakeGuard {
         schedule(context, alarms, REVIVE_CODE, System.currentTimeMillis() + REVIVE_DELAY_MS, canBeExact(context))
     }
 
+    /**
+     * Сторожовий будильник між головними: будить на проміжну перевірку й
+     * помічає, що прошивка вбила процес. Приблизний — батареї майже не коштує.
+     */
+    fun guard(context: Context, leftMs: Long) {
+        if (leftMs < GUARD_MIN_MS) return
+        val at = System.currentTimeMillis() + minOf(leftMs, GUARD_EVERY_MS)
+        schedule(context, context.getSystemService(AlarmManager::class.java), GUARD_CODE, at, exact = false)
+    }
+
     fun cancel(context: Context) {
         val alarms = context.getSystemService(AlarmManager::class.java)
-        (LEADS_MS.indices + REVIVE_CODE).forEach { alarms.cancel(pending(context, it)) }
+        (LEADS_MS.indices + REVIVE_CODE + GUARD_CODE).forEach { alarms.cancel(pending(context, it)) }
     }
 
     @SuppressLint("MissingPermission") // дозвіл перевірено в canBeExact, відмову перехоплено

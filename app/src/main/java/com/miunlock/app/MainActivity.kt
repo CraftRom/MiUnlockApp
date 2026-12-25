@@ -13,6 +13,8 @@ import com.miunlock.app.ui.RootScreen
 import com.miunlock.app.ui.theme.MiUnlockTheme
 
 class MainActivity : ComponentActivity() {
+    private val updater get() = (application as MiUnlockApp).container.updater
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -29,6 +31,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        (application as MiUnlockApp).container.updates.autoCheck()
+        updater.checkIfDue()
+        updater.setVisible(true)
+    }
+
+    override fun onStop() {
+        updater.setVisible(false)
+        super.onStop()
     }
 }
