@@ -62,37 +62,57 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
     }
 
     /**
-     * Открывает соединение заранее и измеряет RTT уже по нему.
-     *
-     * Соединение остаётся в общем пуле, и заявка уходит без DNS, TCP и TLS.
-     * @return лучший RTT в мс или null, если сервер не ответил.
+     * Відкриває з’єднання заздалегідь: воно лишається в пулі, і заявка йде без DNS, TCP і TLS.
+     * Замірів не робить; якщо з’єднання виявилося мертвим, один раз відкриває нове.
      */
     suspend fun warmUp(
         proxy: ProxySettings = ProxySettings(),
-        samples: Int = WARM_SAMPLES,
         timeoutMs: Long = 2_500,
         lane: Int = MAIN_LANE,
-    ): Int? = roundTrips(proxy, samples, timeoutMs, lane).minOrNull()
+    ): Boolean = withContext(Dispatchers.IO) {
+        repeat(2) { if (tryPing(proxy, timeoutMs, lane) != null) return@withContext true }
+        false
+    }
 
-    /** Усі заміри: за їхнім розкидом видно, чи стабільна мережа. Порожньо — сервер не відповів. */
+    /**
+     * Заміри по відкритому з’єднанню. Загублений запит заміру не обриває: втрати
+     * кажуть про мережу не менше, ніж сама затримка.
+     * @param budgetMs після цього часу нових запитів не починаємо.
+     */
     suspend fun roundTrips(
         proxy: ProxySettings,
-        samples: Int = WARM_SAMPLES,
+        samples: Int = CHECK_SAMPLES,
         timeoutMs: Long = 2_500,
-        lane: Int = MAIN_LANE,
-    ): List<Int> = withContext(Dispatchers.IO) {
-        DebugLog.add("Прогрів з’єднання Xiaomi через ${routeName(proxy)}")
+        budgetMs: Long = 6_000,
+    ): PingSeries = withContext(Dispatchers.IO) {
         val rtts = mutableListOf<Int>()
-        // Первый запрос открывает соединение, его время в расчёт не идёт.
-        repeat(samples + 1) { index ->
-            val rtt = runCatching { ping(proxy, timeoutMs, lane) }
-                .onFailure { DebugLog.warn(LogTag.API, "прогрів: ${it.message}") }
-                .getOrNull() ?: return@withContext rtts
-            if (index > 0) rtts += rtt
+        var lost = 0
+        var opened = false
+        val started = System.nanoTime()
+        while (rtts.size < samples && lost <= MAX_LOST && (System.nanoTime() - started) / 1_000_000 < budgetMs) {
+            val rtt = tryPing(proxy, timeoutMs, MAIN_LANE)
+            when {
+                rtt == null -> {
+                    lost++
+                    // Після збою наступний запит відкриє з’єднання наново.
+                    opened = false
+                }
+                // Перший запит відкриває з’єднання, його час у розрахунок не йде.
+                !opened -> opened = true
+                else -> rtts += rtt
+            }
         }
-        if (rtts.isNotEmpty()) DebugLog.add("Прогрів: RTT ${rtts.joinToString(", ")} мс")
-        rtts
+        DebugLog.add("Замір через ${routeName(proxy)}: RTT ${rtts.joinToString(", ").ifEmpty { "немає" }} мс, втрачено $lost")
+        PingSeries(rtts, lost)
     }
+
+    private fun tryPing(proxy: ProxySettings, timeoutMs: Long, lane: Int): Int? = runCatching { ping(proxy, timeoutMs, lane) }
+        .onFailure { DebugLog.warn(LogTag.API, "запит без відповіді: ${it.message}") }
+        .getOrNull()
+
+    /** Мережу змінено: старі з’єднання мертві, і чекати на їхній тайм-аут не можна. */
+    @Synchronized
+    fun dropConnections() = cachedClients.values.forEach { (_, client) -> client.connectionPool.evictAll() }
 
     /**
      * RTT ділиться навпіл, щоб дізнатися шлях до сервера. Час обробки в ньому
@@ -150,16 +170,10 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
         landingMs: Int = SubmitTiming.LANDING_MS,
     ): ConnectionCheck = withContext(Dispatchers.IO) {
         require(proxy.isValid) { "Вкажіть правильні адресу й порт проксі" }
-        // Первый запрос открывает соединение; RTT меряем уже по открытому —
-        // именно по такому уйдёт заявка.
         val state = checkState(credentials, proxy)
-        val samples = List(CHECK_SAMPLES) { ping(proxy, timeoutMs = 15_000) }
-        ConnectionCheck(
-            state = state,
-            recommendedDelayMs = SubmitTiming.advanceFor(samples.min(), landingMs),
-            averageRttMs = samples.average().toInt(),
-            samplesMs = samples,
-        )
+        val series = roundTrips(proxy, budgetMs = 15_000)
+        if (series.samplesMs.isEmpty()) error("Xiaomi не відповідає")
+        ConnectionCheck(state, SubmitTiming.advanceFor(series.samplesMs.min(), landingMs), series)
     }
 
     suspend fun checkProxy(proxy: ProxySettings): Boolean = withContext(Dispatchers.IO) {
@@ -327,15 +341,13 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
                 call.request().tag(NightQuota::class.java)?.onSent()
             }
         }
-        private const val CHECK_SAMPLES = 7
-        private const val WARM_SAMPLES = 4
+        private const val CHECK_SAMPLES = 8
+        private const val MAX_LOST = 2
         private val JSON = "application/json; charset=utf-8".toMediaType()
     }
 }
 
-data class ConnectionCheck(
-    val state: StateResult,
-    val recommendedDelayMs: Int,
-    val averageRttMs: Int,
-    val samplesMs: List<Int>,
-)
+data class ConnectionCheck(val state: StateResult, val recommendedDelayMs: Int, val series: PingSeries)
+
+/** @param lost запити, на які відповіді не було. */
+data class PingSeries(val samplesMs: List<Int>, val lost: Int = 0)

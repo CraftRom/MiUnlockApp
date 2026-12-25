@@ -44,19 +44,32 @@ class WakeTest {
     }
 
     @Test
-    fun `будильники стоять за годину, десять і дві хвилини до півночі`() {
-        assertEquals(listOf(30 * minute, 80 * minute, 88 * minute), WakeGuard.triggers(0, 90 * minute))
-        assertEquals(listOf(50 * minute, 58 * minute), WakeGuard.triggers(0, 60 * minute))
-        assertEquals(listOf(3 * minute), WakeGuard.triggers(0, 5 * minute))
-        assertEquals(emptyList<Long>(), WakeGuard.triggers(0, minute))
+    fun `будильники стоять за годину, десять, дві хвилини й 45 секунд до півночі`() {
+        assertEquals(listOf(30 * minute, 80 * minute, 88 * minute, 89 * minute + 15_000), WakeGuard.triggers(0, 90 * minute))
+        assertEquals(listOf(50 * minute, 58 * minute, 59 * minute + 15_000), WakeGuard.triggers(0, 60 * minute))
+        assertEquals(listOf(3 * minute, 4 * minute + 15_000), WakeGuard.triggers(0, 5 * minute))
+        assertEquals(emptyList<Long>(), WakeGuard.triggers(0, minute / 2))
     }
 
     @Test
     fun `точний будильник видно системі, повторне взведення не множить його`() {
         assertTrue(WakeGuard.arm(app, 60 * minute))
         WakeGuard.arm(app, 60 * minute)
-        assertEquals(2, shadowOf(alarms).scheduledAlarms.size)
+        assertEquals(3, shadowOf(alarms).scheduledAlarms.size)
         assertNotNull(alarms.nextAlarmClock)
+        WakeGuard.cancel(app)
+        assertEquals(0, shadowOf(alarms).scheduledAlarms.size)
+    }
+
+    @Test
+    fun `сторожовий будильник один, не рідший за три години, і зникає разом з рештою`() {
+        val before = System.currentTimeMillis()
+        WakeGuard.guard(app, 30_000)
+        assertEquals(0, shadowOf(alarms).scheduledAlarms.size)
+        WakeGuard.guard(app, 20 * 60 * minute)
+        WakeGuard.guard(app, 20 * 60 * minute)
+        val alarm = shadowOf(alarms).scheduledAlarms.single()
+        assertTrue(alarm.triggerAtMs - before in 180 * minute..181 * minute)
         WakeGuard.cancel(app)
         assertEquals(0, shadowOf(alarms).scheduledAlarms.size)
     }
@@ -66,7 +79,7 @@ class WakeTest {
     fun `без дозволу будильник приблизний, і телефон лишається увімкненим`() {
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         assertEquals(false, WakeGuard.arm(app, 60 * minute))
-        assertEquals(2, shadowOf(alarms).scheduledAlarms.size)
+        assertEquals(3, shadowOf(alarms).scheduledAlarms.size)
     }
 
     @Test

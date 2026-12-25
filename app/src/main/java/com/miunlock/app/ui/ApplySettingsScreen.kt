@@ -10,9 +10,6 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -22,16 +19,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.vectorResource
-import com.miunlock.app.R
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.service.WakeGuard
+import com.miunlock.app.ui.theme.AppIcons
 import com.miunlock.app.ui.theme.statusColors
 import java.time.Instant
 import java.time.ZoneId
@@ -80,7 +75,7 @@ private fun BackgroundCard(interruptedAt: Long?) {
     val access = rememberBackgroundAccess()
     val allowed = tr("Дозволено", "Allowed", "已允许")
     val tap = tr("Натисніть, щоб дозволити", "Tap to allow", "点击允许")
-    SectionCard(tr("Робота у фоні", "Background work", "后台运行"), icon = Icons.Filled.Build) {
+    SectionCard(tr("Робота у фоні", "Background work", "后台运行"), icon = AppIcons.Background) {
         BodyText(
             tr(
                 "Щоб телефон не зупинив очікування до півночі, дозвольте все нижче.",
@@ -117,7 +112,7 @@ private fun BackgroundCard(interruptedAt: Long?) {
 internal fun VendorCard(guide: VendorGuide = remember { VendorGuide.current() }) {
     val context = LocalContext.current
     val language = LocalLanguage.current
-    SectionCard(guide.system, icon = ImageVector.vectorResource(R.drawable.ic_smartphone)) {
+    SectionCard(guide.system, icon = AppIcons.Firmware) {
         BodyText(
             tr(
                 "Стан цих налаштувань застосунок прочитати не може — перевірте їх самостійно.",
@@ -135,7 +130,7 @@ internal fun VendorCard(guide: VendorGuide = remember { VendorGuide.current() })
 @Composable
 private fun BehaviourCard(state: AppState, dispatch: (AppIntent) -> Unit) {
     val settings = state.settings
-    SectionCard(tr("Поведінка", "Behaviour", "行为"), icon = Icons.Filled.Notifications) {
+    SectionCard(tr("Поведінка", "Behaviour", "行为"), icon = AppIcons.Behaviour) {
         SwitchRow(
             tr("Повторювати щодня", "Retry daily", "每天自动重试"),
             settings.repeatDaily,
@@ -163,7 +158,7 @@ private fun BehaviourCard(state: AppState, dispatch: (AppIntent) -> Unit) {
 @Composable
 private fun ProxyCard(state: AppState, dispatch: (AppIntent) -> Unit) {
     val saved = state.settings.httpProxy.copy(type = state.settings.proxyType)
-    SectionCard(tr("Проксі для заявки", "Application proxy", "申请代理"), icon = ImageVector.vectorResource(R.drawable.ic_language)) {
+    SectionCard(tr("Проксі для заявки", "Application proxy", "申请代理"), icon = AppIcons.Proxy) {
         BodyText(
             tr(
                 "Вхід, перевірки й заявка підуть лише через цей проксі.",

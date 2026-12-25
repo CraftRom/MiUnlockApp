@@ -39,10 +39,20 @@ class ReadinessTest {
 
     @Test
     fun `перешкоди стоять першими`() {
-        val facts = good.copy(region = "cn", vpn = true)
+        val facts = good.copy(region = "cn", network = NetworkConditions(vpn = true))
         assertEquals(listOf(ReadyItem.REGION, ReadyItem.NETWORK), facts.checks(now).take(2).map { it.item })
         assertEquals(ReadyLevel.PROBLEM, facts.level(ReadyItem.REGION))
         assertEquals(ReadyLevel.WARNING, good.copy(region = "IN").level(ReadyItem.REGION))
+    }
+
+    @Test
+    fun `живлення та вхід у мережу враховано`() {
+        assertEquals(ReadyLevel.WARNING, good.copy(power = PowerState(saver = true)).level(ReadyItem.POWER))
+        assertEquals(ReadyLevel.WARNING, good.copy(power = PowerState(percent = 20)).level(ReadyItem.POWER))
+        assertEquals(ReadyLevel.OK, good.copy(power = PowerState(percent = 20, charging = true)).level(ReadyItem.POWER))
+        assertEquals(ReadyLevel.PROBLEM, good.copy(network = NetworkConditions(captive = true)).level(ReadyItem.NETWORK))
+        val fix = good.copy(region = "CN", power = PowerState(saver = true), network = NetworkConditions(captive = true)).obstacles(now)
+        assertEquals("лише те, що можна виправити", listOf(ReadyItem.NETWORK, ReadyItem.POWER), fix)
     }
 
     @Test

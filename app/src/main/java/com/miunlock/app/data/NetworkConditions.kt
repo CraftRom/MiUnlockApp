@@ -3,31 +3,57 @@ package com.miunlock.app.data
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiInfo
+import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
+import com.miunlock.app.domain.NetworkConditions
+import com.miunlock.app.domain.PowerState
 import com.miunlock.app.domain.ProxySettings
+import com.miunlock.app.domain.Transport
 
-/** Умови мережі, через які Xiaomi відповідає «помилка акаунта» або заявка не доходить. */
-data class NetworkConditions(
-    val offline: Boolean = false,
-    val vpn: Boolean = false,
-    val privateDns: Boolean = false,
-    val proxy: Boolean = false,
-) {
-    val isGood: Boolean get() = !offline && !vpn && !privateDns && !proxy
+/** Слабший сигнал Wi-Fi губить пакети. */
+private const val WEAK_WIFI_DBM = -72
+private const val BAND_24_END_MHZ = 2_500
 
-    companion object {
-        fun read(context: Context, proxy: ProxySettings): NetworkConditions {
-            val manager = context.getSystemService(ConnectivityManager::class.java)
-            val network = manager?.activeNetwork
-            val capabilities = network?.let(manager::getNetworkCapabilities)
-            return NetworkConditions(
-                offline = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true,
-                vpn = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
-                // Ім’я є, лише коли людина сама вписала сервер; автоматичний режим не заважає.
-                privateDns = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && network != null &&
-                    !manager.getLinkProperties(network)?.privateDnsServerName.isNullOrBlank(),
-                proxy = proxy.isEnabled,
-            )
-        }
-    }
+fun readNetwork(context: Context, proxy: ProxySettings): NetworkConditions {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    val network = manager?.activeNetwork
+    val now = network?.let(manager::getNetworkCapabilities)
+        ?: return NetworkConditions(offline = true, proxy = proxy.isEnabled)
+    val transport = transportOf(now)
+    val wifi = transport == Transport.WIFI && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    val online = now.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    return NetworkConditions(
+        offline = !online,
+        vpn = now.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+        // Ім’я є, лише коли людина сама вписала сервер; автоматичний режим не заважає.
+        privateDns = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            !manager.getLinkProperties(network)?.privateDnsServerName.isNullOrBlank(),
+        proxy = proxy.isEnabled,
+        transport = transport,
+        captive = now.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+        unverified = online && !now.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+        weakSignal = wifi && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            now.signalStrength != NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED && now.signalStrength < WEAK_WIFI_DBM,
+        slowBand = wifi && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ((now.transportInfo as? WifiInfo)?.frequency ?: 0) in 1..BAND_24_END_MHZ,
+    )
+}
+
+/** Під VPN видно й мережу, якою він іде. */
+private fun transportOf(capabilities: NetworkCapabilities): Transport = when {
+    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Transport.WIFI
+    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Transport.CELLULAR
+    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> Transport.ETHERNET
+    else -> Transport.OTHER
+}
+
+fun readPower(context: Context): PowerState {
+    val battery = context.getSystemService(BatteryManager::class.java)
+    return PowerState(
+        saver = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true,
+        percent = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 1..100 },
+        charging = battery?.isCharging == true,
+    )
 }

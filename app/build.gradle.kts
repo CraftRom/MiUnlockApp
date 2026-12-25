@@ -96,6 +96,8 @@ android {
                 // Тести екранів малюють їх у build/screens — видно без телефона.
                 it.systemProperty("roborazzi.test.record", "true")
                 it.maxHeapSize = "2g"
+                // Robolectric відкриває файл через FileProvider рефлексією до FileDescriptor.
+                it.jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
             }
         }
     }
@@ -120,7 +122,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)

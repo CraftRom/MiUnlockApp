@@ -2,6 +2,7 @@ package com.miunlock.app.data
 
 import android.os.SystemClock
 import com.miunlock.app.domain.LinkTiming
+import com.miunlock.app.domain.Transport
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -32,11 +33,13 @@ data class ClockAnchor(
 }
 
 /** Замір затримки разом із тим, наскільки збився годинник телефона. */
-fun linkTiming(samplesMs: List<Int>, advanceMs: Int, clock: ClockAnchor) = LinkTiming(
+fun linkTiming(series: PingSeries, advanceMs: Int, clock: ClockAnchor, transport: Transport?) = LinkTiming(
     atMs = System.currentTimeMillis(),
-    samplesMs = samplesMs,
+    samplesMs = series.samplesMs,
     advanceMs = advanceMs,
     phoneClockMs = if (clock.synchronized) System.currentTimeMillis() - clock.nowNanos() / 1_000_000 else null,
+    lost = series.lost,
+    transport = transport,
 )
 
 internal fun Instant.toEpochNanos(): Long = epochSecond * 1_000_000_000L + nano

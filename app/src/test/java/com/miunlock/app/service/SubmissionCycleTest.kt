@@ -232,7 +232,7 @@ class SubmissionCycleTest {
         startBefore(122)
         assertTrue("${phase.phase} ${phase.message}", await(15) { app.container.timing.value != null })
         val timing = app.container.timing.value!!
-        assertEquals(3, timing.samplesMs.size)
+        assertEquals(5, timing.samplesMs.size)
         assertEquals(SubmitTiming.advanceFor(timing.rttMs, 40), timing.advanceMs)
         assertEquals(AccountCheck.Verdict.CAN_APPLY, app.container.account.value?.verdict)
         assertEquals(0, arrivals.size)
@@ -254,6 +254,8 @@ class SubmissionCycleTest {
         assertTrue("${phase.phase} ${phase.message}", await(25) { arrivals.isNotEmpty() && waitingForNextDay() })
         state = """{"is_pass":1,"button_state":0,"deadline_format":"2027/01/05"}"""
         ShadowSystemClock.advanceBy(Duration.ofMinutes(11))
+        // Телефон спав, таймери стояли: очікування будить сторожовий будильник.
+        service.get().onStartCommand(Intent(app, UnlockService::class.java).setAction(UnlockService.ACTION_WAKE), 0, 2)
         assertTrue("${phase.phase} ${phase.message}", await(25) { phase.phase == RunPhase.SUCCESS })
         assertEquals(1, arrivals.size)
     }

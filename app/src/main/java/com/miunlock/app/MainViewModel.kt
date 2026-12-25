@@ -7,11 +7,11 @@ import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.Credentials
-import com.miunlock.app.domain.allowsInstall
 import com.miunlock.app.data.AuthDump
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.data.linkTiming
+import com.miunlock.app.data.readNetwork
 import com.miunlock.app.unlock.AccountStatus
 import com.miunlock.app.unlock.AccountStatusChecker
 import com.miunlock.app.unlock.StatusCheck
@@ -19,7 +19,6 @@ import com.miunlock.app.unlock.UnlockApi
 import com.miunlock.app.unlock.UnlockOutcome
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.service.UnlockService
-import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -92,7 +91,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         appState.copy(account = account)
     }.combine(app.container.timing) { appState, timing ->
         appState.copy(timing = timing)
-    }.combine(app.container.updates.state) { appState, update ->
+    }.combine(app.container.links) { appState, links ->
+        appState.copy(links = links)
+    }.combine(app.container.updater.state) { appState, update ->
         appState.copy(update = update)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppState())
 
@@ -120,18 +121,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AppIntent.CheckNow -> checkNow()
             AppIntent.CheckProxy -> checkProxy()
             is AppIntent.SetAutoUpdateCheck -> updateSettings { copy(autoUpdateCheck = intent.value) }
-            AppIntent.CheckUpdate -> app.container.updates.check()
-            AppIntent.DownloadUpdate -> app.container.updates.download()
-            AppIntent.CancelUpdate -> app.container.updates.cancel()
-            AppIntent.InstallUpdate -> installUpdate()
+            AppIntent.CheckUpdate -> app.container.updater.check()
+            is AppIntent.InstallUpdate -> app.container.updater.downloadAndInstall(intent.release)
+            AppIntent.CancelUpdate -> app.container.updater.cancel()
+            AppIntent.OpenInstaller -> app.container.updater.openInstaller()
             AppIntent.DismissMessage -> snackbar.value = null
         }
-    }
-
-    /** Перезапуск перед самою подачею зірвав би її, тому тоді встановлення лишається за кнопкою. */
-    private fun installUpdate() {
-        val allowed = UnlockService.snapshot.value.allowsInstall(Instant.now())
-        if (allowed) app.container.updates.install() else app.container.updates.postponeInstall()
     }
 
     private fun saveCredentials() = viewModelScope.launch {
@@ -187,14 +182,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 check = app.container.api.measureState(app.container.settingsStore.current().credentials, savedSettings.proxy, landing)
             }
             app.container.account.value = AccountStatusChecker.fromState(check.state).toCheck()
-            app.container.timing.value = linkTiming(check.samplesMs, check.recommendedDelayMs, clock.await())
+            val transport = readNetwork(app, savedSettings.proxy).transport
+            app.container.record(linkTiming(check.series, check.recommendedDelayMs, clock.await(), transport))
             app.container.communitySession.learnRegion()
             // Під час очікування ручне випередження лишаємо за людиною.
             if (!state.value.snapshot.phase.isRunning) {
                 app.container.settingsStore.update { copy(delayMs = check.recommendedDelayMs, autoDelay = true) }
             }
             if (savedSettings.proxy.isEnabled) proxyStatus.value = "Проксі підключено"
-            DebugLog.add("RTT: ${check.samplesMs.joinToString(", ")} мс")
             DebugLog.add("Випередження: ${check.recommendedDelayMs} мс (RTT / 2 мінус запас на прихід після півночі)")
 
             // Часы знает только unlock-сервер и только по токену устройства.

@@ -3,8 +3,6 @@ package com.miunlock.app.ui
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogLevel
 import com.miunlock.app.data.LogTag
+import com.miunlock.app.ui.theme.AppIcons
 import kotlinx.coroutines.delay
 
 /** Журнал подій: найновіші зверху, рядки можна виділяти. */
@@ -50,7 +49,7 @@ fun ConsoleScreen(onBack: () -> Unit) {
         onBack = onBack,
         actions = {
             IconButton(onClick = { DebugLog.clear() }) {
-                Icon(Icons.Filled.Delete, tr("Очистити журнал", "Clear log", "清空日志"))
+                Icon(AppIcons.Delete, tr("Очистити журнал", "Clear log", "清空日志"))
             }
         },
         bottomActions = {

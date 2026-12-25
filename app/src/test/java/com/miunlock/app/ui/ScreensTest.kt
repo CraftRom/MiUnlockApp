@@ -25,25 +25,26 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.miunlock.app.data.DebugLog
-import com.miunlock.app.data.NetworkConditions
 import com.miunlock.app.domain.AccountCheck
 import com.miunlock.app.domain.AppIntent
-import com.miunlock.app.domain.AppRelease
 import com.miunlock.app.domain.AppState
-import com.miunlock.app.domain.AppVersion
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.LastAnswer
 import com.miunlock.app.domain.LinkTiming
+import com.miunlock.app.domain.NetworkConditions
+import com.miunlock.app.domain.PowerState
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.ServiceSnapshot
 import com.miunlock.app.domain.SessionInfo
-import com.miunlock.app.domain.UpdatePhase
-import com.miunlock.app.domain.UpdateState
+import com.miunlock.app.domain.Transport
 import com.miunlock.app.domain.UserSettings
 import com.miunlock.app.ui.theme.MiUnlockTheme
 import com.miunlock.app.unlock.UnlockSession
+import com.miunlock.app.update.Release
+import com.miunlock.app.update.UpdateState
+import com.miunlock.app.update.UpdateStep
 import java.time.Instant
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
@@ -113,7 +114,7 @@ class ScreensTest {
         conditions: NetworkConditions = NetworkConditions(),
         dispatch: (AppIntent) -> Unit = {},
     ): @Composable () -> Unit =
-        { ApplyScreen(state, dispatch, {}, {}, {}, backgroundReady = true, conditions = conditions, phone = PhoneFacts("MI", simReady = true)) }
+        { ApplyScreen(state, dispatch, {}, {}, {}, backgroundReady = true, conditions = conditions, power = PowerState(percent = 80), phone = PhoneFacts("MI", simReady = true)) }
 
     private fun unlock(state: UnlockUiState, onUnlock: () -> Unit = {}): @Composable () -> Unit =
         { UnlockScreenContent(state, {}, {}, {}, onUnlock, {}, {}, {}, {}) }
@@ -121,11 +122,12 @@ class ScreensTest {
     @Test
     fun `головний екран веде в обидва режими`() {
         var opened = ""
-        show { HomeScreen(AppState(settings = signedIn), { opened += "a" }, { opened += "u" }, {}, {}) }
+        show { HomeScreen(AppState(settings = signedIn), { opened += "a" }, { opened += "u" }, {}, {}, { opened += "o" }, installed) }
         shot("home")
         rule.onNodeWithText("Подання заявки").performClick()
         rule.onNodeWithText("Розблокування завантажувача").performClick()
-        assertEquals("au", opened)
+        rule.onNodeWithText("Програма та оновлення").performClick()
+        assertEquals("auo", opened)
     }
 
     @Test
@@ -289,7 +291,7 @@ class ScreensTest {
     @Test
     fun `попередження веде до налаштувань фону`() {
         var opened = false
-        show { ApplyScreen(AppState(settings = signedIn), {}, {}, {}, { opened = true }, backgroundReady = false) }
+        show { ApplyScreen(AppState(settings = signedIn), {}, {}, {}, { opened = true }, backgroundReady = false, power = PowerState(percent = 80)) }
         shot("apply_background_warning")
         rule.onNodeWithText("Налаштувати").performClick()
         assertTrue(opened)
@@ -317,46 +319,88 @@ class ScreensTest {
     @Test
     fun `загальні налаштування`() {
         var language = ""
-        val latest = UpdateState(UpdatePhase.UP_TO_DATE, checkedAtMs = checkedAt)
         show(dark = true) {
-            GeneralSettingsScreen(AppState(update = latest), "1.6.2", { language = (it as? AppIntent.SetLanguage)?.value ?: language }, {}, {})
+            GeneralSettingsScreen(AppState(), installed, { language = (it as? AppIntent.SetLanguage)?.value ?: language }, {}, {})
         }
         shot("settings_dark")
         rule.onNodeWithText("English").performClick()
         assertEquals("en", language)
     }
 
-    private val release = AppRelease(
-        AppVersion(1, 6, 3), Instant.parse("2026-12-24T09:00:00Z"), "New Features\n• Check for updates in the app\nBug Fixes\n• Fix the delay earlier",
-        52_161_282, "https://github.com/", null,
+    private val installed = InstalledApp("v1.6.3-build5", 1_060_305, checkedAt, isSupported = true)
+    private val release = Release(
+        "v1.7.0", 1_070_006, "2026-12-25",
+        "## [1.7.0] - 2026-12-25\n\n### 🚀 New Features\n\n- Compare Wi-Fi and mobile data\n\n### 🐛 Bug Fixes\n\n- Keep waiting in deep sleep",
+        "https://github.com/x", "https://github.com/x.apk", 52_161_282, null,
     )
+
+    private fun updates(state: AppState, app: InstalledApp = installed, onInstall: (Release) -> Unit = {}, dispatch: (AppIntent) -> Unit = {}): @Composable () -> Unit =
+        { UpdateScreen(state, app, dispatch, onInstall, {}, {}) }
 
     @Test
     fun `нову версію видно на головному екрані`() {
-        val sent = mutableListOf<AppIntent>()
-        show { HomeScreen(AppState(update = UpdateState(UpdatePhase.AVAILABLE, release)), {}, {}, {}, {}, "1.6.2") { sent += it } }
-        rule.onNodeWithText("Встановлено 1.6.2 · 24.12.2026 · 52 МБ").assertIsDisplayed()
-        rule.onNodeWithText("Що нового").performClick()
-        rule.onNodeWithText("Check for updates in the app", substring = true).assertIsDisplayed()
-        shot("update_available")
-        rule.onNodeWithText("Завантажити й встановити").performClick()
-        assertEquals(listOf<AppIntent>(AppIntent.DownloadUpdate), sent)
+        show { HomeScreen(AppState(update = UpdateState(listOf(release))), {}, {}, {}, {}, {}, installed) }
+        rule.onNodeWithText("Доступна версія v1.7.0").assertIsDisplayed()
+        shot("home_update")
     }
 
     @Test
-    fun `завантаження показує поступ, а перед подачею встановлення чекає`() {
-        var state by mutableStateOf(AppState(update = UpdateState(UpdatePhase.DOWNLOADING, release, percent = 43)))
-        show { HomeScreen(state, {}, {}, {}, {}, "1.6.2") }
+    fun `розділ оновлення показує нову версію та її журнал`() {
+        var chosen: Release? = null
+        show(content = updates(AppState(update = UpdateState(listOf(release), checkedAt)), onInstall = { chosen = it }))
+        rule.onNodeWithText("Є нова версія").assertIsDisplayed()
+        rule.onNodeWithText("Compare Wi-Fi and mobile data").assertExists()
+        shot("update_available")
+        rule.onNodeWithText("Завантажити й встановити").performClick()
+        assertEquals(release, chosen)
+    }
+
+    @Test
+    fun `кожен крок оновлення має свої дії`() {
+        val sent = mutableListOf<AppIntent>()
+        val base = UpdateState(listOf(release), checkedAt)
+        var state by mutableStateOf(AppState(update = base.copy(step = UpdateStep.DOWNLOADING, percent = 43)))
+        show { updates(state) { sent += it }() }
         rule.onNodeWithText("Завантаження: 43%").assertIsDisplayed()
         shot("update_downloading")
-        val soon = ServiceSnapshot(RunPhase.WAITING, "Чекаю на вікно подання", Instant.parse("2026-12-22T11:34:00Z"))
-        state = AppState(update = UpdateState(UpdatePhase.READY, release), snapshot = soon)
+        rule.onNodeWithText("Скасувати").performClick()
+        state = AppState(update = base.copy(step = UpdateStep.INSTALLING))
         rule.waitForIdle()
-        rule.onNodeWithText("Встановити").assertIsNotEnabled()
+        rule.onNodeWithText("Відкрити вікно встановлення").performClick()
+        assertEquals(listOf(AppIntent.CancelUpdate, AppIntent.OpenInstaller), sent)
+
+        val soon = ServiceSnapshot(RunPhase.WAITING, "Чекаю на вікно подання", Instant.parse("2026-12-22T11:34:00Z"))
+        state = AppState(update = base, snapshot = soon)
+        rule.waitForIdle()
+        rule.onNodeWithText("Завантажити й встановити").assertIsNotEnabled()
         state = state.copy(snapshot = soon.copy(target = Instant.parse("2026-12-22T16:00:00Z")))
         rule.waitForIdle()
-        rule.onNodeWithText("Встановити").assertIsEnabled()
-        shot("update_ready")
+        rule.onNodeWithText("Завантажити й встановити").assertIsEnabled()
+    }
+
+    @Test
+    fun `найновіша версія показує свій журнал, а збірка для розробки не оновлюється`() {
+        var app by mutableStateOf(installed.copy(code = release.versionCode))
+        show(dark = true) { updates(AppState(update = UpdateState(listOf(release), checkedAt)), app)() }
+        rule.onNodeWithText("У вас найновіша версія").assertIsDisplayed()
+        rule.onNodeWithText("Що нового у v1.7.0").assertExists()
+        shot("update_latest_dark")
+        app = installed.copy(code = 77, isSupported = false)
+        rule.waitForIdle()
+        rule.onNodeWithText("Завантажити й встановити").assertDoesNotExist()
+        rule.onNodeWithText("Це збірка для розробки", substring = true).assertExists()
+    }
+
+    @Test
+    fun `нестійка мережа має конкретні поради`() {
+        val wifi = LinkTiming(checkedAt, listOf(214, 390, 231, 420), advanceMs = 67, lost = 1, transport = Transport.WIFI)
+        val mobile = LinkTiming(checkedAt, listOf(240, 244, 238), advanceMs = 79, transport = Transport.CELLULAR)
+        val state = AppState(settings = signedIn, account = canApply, timing = wifi, links = mapOf(Transport.WIFI to wifi, Transport.CELLULAR to mobile))
+        show(content = apply(state, NetworkConditions(transport = Transport.WIFI, slowBand = true)))
+        rule.onNodeWithText("До подачі виправте: затримка до Xiaomi", substring = true).assertIsDisplayed()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Момент надсилання"))
+        rule.onNodeWithText("• Краще перейти на мобільний інтернет: там 238 мс, розкид 5 мс.").assertExists()
+        shot("apply_link_tips")
     }
 
     @Test
@@ -423,7 +467,7 @@ class ScreensTest {
         show {
             CompositionLocalProvider(LocalLanguage provides language) {
                 when (page) {
-                    0 -> HomeScreen(proxyOff, {}, {}, {}, {})
+                    0 -> HomeScreen(proxyOff, {}, {}, {}, {}, {}, installed)
                     1 -> apply(proxyOff)()
                     2 -> unlock(device)()
                     else -> ApplySettingsScreen(proxyOff, {}, {})

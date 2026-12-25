@@ -11,13 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,15 +41,23 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.miunlock.app.auth.MiLoginActivity
-import com.miunlock.app.data.NetworkConditions
+import com.miunlock.app.data.readNetwork
+import com.miunlock.app.data.readPower
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.applyPlan
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.LastAnswer
+import com.miunlock.app.domain.NetworkConditions
+import com.miunlock.app.domain.PowerState
+import com.miunlock.app.domain.ReadinessFacts
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.SubmitTiming
+import com.miunlock.app.ui.theme.AppIcons
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -78,6 +79,7 @@ fun ApplyScreen(
     onSettings: () -> Unit,
     backgroundReady: Boolean = rememberBackgroundAccess().isReady,
     conditions: NetworkConditions = rememberNetworkConditions(state.settings.proxy),
+    power: PowerState = rememberPower(),
     phone: PhoneFacts = rememberPhoneFacts(),
 ) {
     val context = LocalContext.current
@@ -85,6 +87,7 @@ fun ApplyScreen(
     val snackbar = remember { SnackbarHostState() }
     val running = state.snapshot.phase.isRunning
     val signedIn = state.settings.credentials.isValid
+    val facts = readiness(state, conditions, power, backgroundReady, phone)
 
     // Дозвіл просимо тоді, коли він потрібен — під час запуску. Відмова подачі
     // не скасовує: служба працює й без видимого сповіщення.
@@ -116,8 +119,8 @@ fun ApplyScreen(
         title = tr("Подання заявки", "Unlock application", "申请解锁资格"),
         onBack = onBack,
         actions = {
-            IconButton(onClick = onConsole) { Icon(Icons.AutoMirrored.Filled.List, tr("Журнал", "Log", "日志")) }
-            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, tr("Налаштування", "Settings", "设置")) }
+            IconButton(onClick = onConsole) { Icon(AppIcons.Log, tr("Журнал", "Log", "日志")) }
+            IconButton(onClick = onSettings) { Icon(AppIcons.Settings, tr("Налаштування", "Settings", "设置")) }
         },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomActions = {
@@ -158,8 +161,8 @@ fun ApplyScreen(
         item { ApplyStatus(state) }
         if (state.snapshot.phase == RunPhase.SUCCESS) item { NextStepsCard() }
         if (signedIn && state.snapshot.phase != RunPhase.SUCCESS) {
-            item { PlanCard(applyPlan(state.account, state.settings.accountRegion, LocalNow.current()), running) }
-            item { ReadinessCard(readiness(state, conditions, backgroundReady, phone), LocalNow.current(), running, onSettings) }
+            item { PlanCard(applyPlan(state.account, state.settings.accountRegion, LocalNow.current()), running, facts.obstacles(LocalNow.current())) }
+            item { ReadinessCard(facts, LocalNow.current(), running, onSettings) }
         }
         state.settings.lastAnswer?.takeIf { state.snapshot.phase !in ANSWER_IN_STATUS }?.let { item { LastAnswerCard(it) } }
         if (state.snapshot.phase != RunPhase.SUCCESS && (ACCOUNT_ERROR in state.snapshot.message || ACCOUNT_ERROR in state.settings.lastAnswer?.message.orEmpty())) {
@@ -167,7 +170,7 @@ fun ApplyScreen(
         }
         item { QuotaCard() }
         if (signedIn) item { AccountCard(state.hasDeviceToken, canChange = !running || state.snapshot.phase == RunPhase.WAITING, onLogin = signIn) }
-        if (signedIn && state.snapshot.phase != RunPhase.SUCCESS) item { TimingCard(state, dispatch) }
+        if (signedIn && state.snapshot.phase != RunPhase.SUCCESS) item { TimingCard(state, facts, dispatch) }
         item {
             ExpandableCard(tr("Якщо відповідь — «спробуйте завтра»", "If the answer is “try tomorrow”", "如果提示“请明天再试”")) {
                 RetryLaterText()
@@ -196,19 +199,34 @@ fun ApplyScreen(
 @Composable
 private fun rememberNetworkConditions(proxy: ProxySettings): NetworkConditions {
     val context = LocalContext.current
-    val conditions by produceState(NetworkConditions.read(context, proxy), proxy) {
-        while (true) {
-            value = NetworkConditions.read(context, proxy)
-            delay(3_000)
+    return rememberReading(proxy) { readNetwork(context, proxy) }
+}
+
+@Composable
+private fun rememberPower(): PowerState {
+    val context = LocalContext.current
+    return rememberReading(Unit) { readPower(context) }
+}
+
+/** Системного сповіщення про кожну з цих змін немає, тож питаємо самі, але лише на видимому екрані. */
+@Composable
+private fun <T> rememberReading(key: Any, read: () -> T): T {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val reading by produceState(remember(key) { read() }, key, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = read()
+                delay(3_000)
+            }
         }
     }
-    return conditions
+    return reading
 }
 
 /** Дозвіл ще треба застосувати до телефона, і тут легко згаяти відлік. */
 @Composable
 private fun NextStepsCard() {
-    SectionCard(tr("Що далі", "What’s next", "下一步"), icon = Icons.Filled.CheckCircle) {
+    SectionCard(tr("Що далі", "What’s next", "下一步"), icon = AppIcons.Next) {
         Steps(
             listOf(
                 tr(
@@ -291,7 +309,7 @@ fun ApplyStatus(state: AppState) {
 /** Чим скінчилася попередня заявка: під час очікування наступної квоти цього більше ніде не видно. */
 @Composable
 private fun LastAnswerCard(answer: LastAnswer) {
-    SectionCard(tr("Остання відповідь Xiaomi", "Last answer from Xiaomi", "小米最近一次答复"), icon = Icons.Filled.Info) {
+    SectionCard(tr("Остання відповідь Xiaomi", "Last answer from Xiaomi", "小米最近一次答复"), icon = AppIcons.Answer) {
         Text(localizedMessage(answer.message, LocalLanguage.current), style = MaterialTheme.typography.bodyMedium)
         Text(
             Instant.ofEpochMilli(answer.atMs).atZone(ZoneId.systemDefault()).format(WAITING_FORMAT),
@@ -361,7 +379,7 @@ private fun QuotaCard() {
     }
     val midnight = SubmitTiming.nextMidnight(now)
     val left = Duration.between(now, midnight).seconds
-    SectionCard(tr("Наступна квота", "Next quota", "下一轮名额"), icon = Icons.Filled.DateRange) {
+    SectionCard(tr("Наступна квота", "Next quota", "下一轮名额"), icon = AppIcons.Quota) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 "%02d:%02d:%02d".format(Locale.ROOT, left / 3600, left / 60 % 60, left % 60),
@@ -387,7 +405,7 @@ private fun QuotaCard() {
 
 @Composable
 private fun AccountCard(hasDeviceToken: Boolean, canChange: Boolean, onLogin: () -> Unit) {
-    SectionCard(tr("Акаунт підключено", "Account connected", "账号已连接"), icon = Icons.Filled.AccountCircle, trailing = {
+    SectionCard(tr("Акаунт підключено", "Account connected", "账号已连接"), icon = AppIcons.Account, trailing = {
         if (canChange) TextButton(onClick = onLogin) { Text(tr("Змінити", "Change", "更换")) }
     }) {
         BodyText(
@@ -409,10 +427,10 @@ private fun AccountCard(hasDeviceToken: Boolean, canChange: Boolean, onLogin: ()
 }
 
 @Composable
-private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit) {
+private fun TimingCard(state: AppState, facts: ReadinessFacts, dispatch: (AppIntent) -> Unit) {
     val settings = state.settings
     val running = state.snapshot.phase.isRunning
-    SectionCard(tr("Момент надсилання", "Send timing", "发送时机"), trailing = {
+    SectionCard(tr("Момент надсилання", "Send timing", "发送时机"), icon = AppIcons.Timing, trailing = {
         // Перед самою північчю службі не заважаємо: вона вже міряє сама.
         val left = state.snapshot.target?.let { Duration.between(LocalNow.current(), it) }
         if (state.snapshot.phase == RunPhase.WAITING && left != null && left > QUIET_BEFORE) {
@@ -421,7 +439,7 @@ private fun TimingCard(state: AppState, dispatch: (AppIntent) -> Unit) {
             }
         }
     }) {
-        LiveDelay(state.timing, settings.delayMs.takeIf { !settings.autoDelay })
+        LiveDelay(facts, settings.delayMs.takeIf { !settings.autoDelay })
         // Під час очікування спосіб уже вибрано.
         if (running) {
             BodyText(

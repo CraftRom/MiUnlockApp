@@ -7,12 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -25,9 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.miunlock.app.BuildConfig
-import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
+import com.miunlock.app.ui.theme.AppIcons
 
 /** Стартовий екран: вибір режиму та порядок дій. */
 @Composable
@@ -37,27 +30,26 @@ fun HomeScreen(
     onUnlock: () -> Unit,
     onConsole: () -> Unit,
     onSettings: () -> Unit,
-    installed: String = BuildConfig.VERSION_NAME,
-    dispatch: (AppIntent) -> Unit = {},
+    onUpdate: () -> Unit,
+    installed: InstalledApp,
 ) {
     AppScaffold(
         title = "MiUnlockApp",
         actions = {
             IconButton(onClick = onConsole) {
-                Icon(Icons.AutoMirrored.Filled.List, tr("Журнал", "Log", "日志"))
+                Icon(AppIcons.Log, tr("Журнал", "Log", "日志"))
             }
             IconButton(onClick = onSettings) {
-                Icon(Icons.Filled.Settings, tr("Налаштування", "Settings", "设置"))
+                Icon(AppIcons.Settings, tr("Налаштування", "Settings", "设置"))
             }
         },
     ) {
         if (state.snapshot.phase.isRunning) {
             item { ApplyStatus(state) }
         }
-        if (state.update.release != null) item { UpdateCard(state, installed, dispatch) }
         item {
             ModeCard(
-                icon = Icons.AutoMirrored.Filled.Send,
+                icon = AppIcons.Apply,
                 title = tr("Подання заявки", "Unlock application", "申请解锁资格"),
                 text = tr(
                     "Надіслати запит на дозвіл одразу, щойно Xiaomi відкриє денну квоту.",
@@ -69,7 +61,7 @@ fun HomeScreen(
         }
         item {
             ModeCard(
-                icon = Icons.Filled.Lock,
+                icon = AppIcons.Unlock,
                 title = tr("Розблокування завантажувача", "Bootloader unlock", "解锁 Bootloader"),
                 text = tr(
                     "Розблокувати інший телефон OTG-кабелем, без комп’ютера.",
@@ -79,6 +71,7 @@ fun HomeScreen(
                 onClick = onUnlock,
             )
         }
+        item { PlainCard { NavigationRow(updateTitle(), updateSummary(state, installed), AppIcons.Update, onClick = onUpdate) } }
         item {
             SectionCard(tr("Порядок дій", "How it works", "操作流程")) {
                 Steps(
@@ -121,7 +114,7 @@ private fun ModeCard(icon: ImageVector, title: String, text: String, onClick: ()
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 BodyText(text)
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(AppIcons.Open, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
