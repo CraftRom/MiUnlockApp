@@ -16,6 +16,7 @@ data class Release(
     val isPrerelease: Boolean = false,
 ) {
     companion object {
+        private val SHA256 = Regex("sha256:([0-9a-fA-F]{64})")
         private val APK = Regex("""MiUnlockApp-v(\d{1,3})\.(\d{1,2})\.(\d{1,2})(?:-[0-9A-Za-z.]+)??-build(\d{1,9})\.apk""")
 
         /** Та сама формула, що й у release.yml: номер збірки на пристрої порівнюється саме з нею. */
@@ -27,17 +28,26 @@ data class Release(
         /** Відповідь GitHub, від нового до старого. Випуски без APK пропускаємо: файл з’являється пізніше за випуск. */
         fun parse(json: String, downloads: String = "https://github.com/"): List<Release> {
             val array = JSONArray(json)
-            return (0 until array.length()).mapNotNull { fromJson(array.getJSONObject(it), downloads) }
+            return (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)?.let { fromJson(it, downloads) }
+            }
                 .sortedByDescending { it.versionCode }
         }
 
         private fun fromJson(json: JSONObject, downloads: String): Release? {
             if (json.optBoolean("draft")) return null
             val assets = json.optJSONArray("assets") ?: return null
-            return (0 until assets.length()).map(assets::getJSONObject).firstNotNullOfOrNull { asset ->
+            return (0 until assets.length()).firstNotNullOfOrNull { index ->
+                val asset = assets.optJSONObject(index) ?: return@firstNotNullOfOrNull null
                 val code = versionCode(asset.optString("name")) ?: return@firstNotNullOfOrNull null
                 val url = asset.optString("browser_download_url").takeIf { it.startsWith(downloads) } ?: return@firstNotNullOfOrNull null
                 if (asset.optString("state", "uploaded") != "uploaded") return@firstNotNullOfOrNull null
+                val size = asset.optLong("size")
+                if (size <= 0) return@firstNotNullOfOrNull null
+                val digest = if (asset.isNull("digest")) null else {
+                    val match = SHA256.matchEntire(asset.optString("digest")) ?: return@firstNotNullOfOrNull null
+                    match.groupValues[1].lowercase()
+                }
                 Release(
                     tag = json.optString("tag_name"),
                     versionCode = code,
@@ -45,8 +55,8 @@ data class Release(
                     notes = json.optString("body"),
                     page = json.optString("html_url"),
                     apkUrl = url,
-                    size = asset.optLong("size"),
-                    sha256 = asset.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.lowercase(),
+                    size = size,
+                    sha256 = digest,
                     isPrerelease = json.optBoolean("prerelease"),
                 )
             }

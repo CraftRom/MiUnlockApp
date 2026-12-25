@@ -18,19 +18,22 @@ class WakeReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         if (action !in ACTIONS) return
         // Телефон може заснути між приймачем і службою: тримаємо його, доки вона стартує.
-        context.getSystemService(PowerManager::class.java)
+        val lock = context.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MiUnlock::Wake")
-            .acquire(HANDOVER_MS)
+        lock.setReferenceCounted(false)
+        lock.acquire(HANDOVER_MS)
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as MiUnlockApp
                 val store = app.container.settingsStore
                 val wanted = if (action in BOOT_ACTIONS) store.shouldResume() else store.isArmed()
-                if (wanted) {
-                    DebugLog.add("Пробудження служби: ${action.substringAfterLast('.')}")
-                    start(app, interrupted = action !in BOOT_ACTIONS && action != Intent.ACTION_MY_PACKAGE_REPLACED)
+                if (!wanted) {
+                    if (lock.isHeld) lock.release()
+                    return@launch
                 }
+                DebugLog.add("Пробудження служби: ${action.substringAfterLast('.')}")
+                start(app, interrupted = action !in BOOT_ACTIONS && action != Intent.ACTION_MY_PACKAGE_REPLACED)
             } finally {
                 pending.finish()
             }
