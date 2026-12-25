@@ -233,7 +233,7 @@ class Updater(
         folder.mkdirs()
         val target = File(folder, "MiUnlockApp-${release.versionCode}.apk")
         folder.listFiles { file -> file.extension in setOf("apk", "part") && file != target }?.forEach(File::delete)
-        if (target.exists() && release.sha256 != null && sha256(target) == release.sha256) return target
+        if (target.isFile && target.length() == release.size && release.sha256 != null && sha256(target) == release.sha256) return target
 
         val part = File(folder, "${target.name}.part")
         val call = client.newCall(request(release.apkUrl).build())
@@ -305,9 +305,8 @@ class Updater(
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(app.packageName)
             setSize(file.length())
-            // Якщо попередню версію встановив сам застосунок, Android може обійтися без запиту.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
         }
         val id = installer.createSession(params)
