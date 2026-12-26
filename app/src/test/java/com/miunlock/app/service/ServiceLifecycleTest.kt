@@ -1,11 +1,14 @@
 package com.miunlock.app.service
 
+import android.app.AlarmManager
+import android.app.Service
 import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.miunlock.app.MiUnlockApp
 import com.miunlock.app.domain.Credentials
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -72,6 +75,75 @@ class ServiceLifecycleTest {
             assertTrue(runBlocking { !store.isArmed() })
         } finally {
             service.destroy()
+        }
+    }
+
+    @Test
+    fun startDuringManualCheckArmsSchedule() {
+        val controller = Robolectric.buildService(UnlockService::class.java).create()
+        val service = controller.get()
+        try {
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent(UnlockService.ACTION_CHECK), 0, 1))
+            assertEquals(Service.START_STICKY, service.onStartCommand(intent(UnlockService.ACTION_START), 0, 2))
+            assertTrue(eventually(true))
+            assertEquals(Service.START_STICKY, service.onStartCommand(intent(UnlockService.ACTION_CHECK), 0, 3))
+        } finally {
+            service.onStartCommand(intent(UnlockService.ACTION_STOP), 0, 4)
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun wakeImmediatelyAfterStopDoesNotRestartSchedule() {
+        val controller = Robolectric.buildService(UnlockService::class.java).create()
+        val service = controller.get()
+        try {
+            service.onStartCommand(intent(UnlockService.ACTION_START), 0, 1)
+            assertTrue(eventually(true))
+            service.onStartCommand(intent(UnlockService.ACTION_STOP), 0, 2)
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent(UnlockService.ACTION_WAKE), 0, 3))
+            assertTrue(eventually(false))
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun manualCheckNeverSchedulesRevivalOnTaskRemoval() {
+        val controller = Robolectric.buildService(UnlockService::class.java).create()
+        val service = controller.get()
+        try {
+            val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+            val before = alarms.scheduledAlarms.size
+            service.onStartCommand(intent(UnlockService.ACTION_CHECK), 0, 1)
+            service.onTaskRemoved(null)
+            assertEquals(before, alarms.scheduledAlarms.size)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun explicitRestartWaitsForOldScheduleToClear() {
+        val controller = Robolectric.buildService(UnlockService::class.java).create()
+        val service = controller.get()
+        try {
+            runBlocking {
+                store.markRunning(true)
+                store.setArmedFor(123L)
+            }
+            service.onStartCommand(intent(UnlockService.ACTION_STOP), 0, 1)
+            service.onStartCommand(intent(UnlockService.ACTION_START), 0, 2)
+            for (attempt in 1..150) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (runBlocking { store.armedFor() != 123L && store.isArmed() }) break
+                Thread.sleep(20)
+            }
+            assertTrue(runBlocking { store.armedFor() != 123L && store.isArmed() })
+            assertTrue(!shadowOf(service).isStoppedBySelf)
+        } finally {
+            service.onStartCommand(intent(UnlockService.ACTION_STOP), 0, 3)
+            controller.destroy()
         }
     }
 }
