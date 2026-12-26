@@ -55,6 +55,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,8 +75,9 @@ class UnlockService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
-    /** Зупинку попросила людина; інакше подача лишається запланованою. */
-    @Volatile private var stopRequested = false
+    // Команди й завершення роботи змінюють режим лише в головному потоці.
+    private enum class Mode { IDLE, CHECK, SCHEDULE, STOPPING }
+    private var mode = Mode.IDLE
 
     /** Точний годинник і північ, на яку чекаємо. */
     @Volatile private var waitingClock: ClockAnchor? = null
@@ -125,14 +128,22 @@ class UnlockService : Service() {
                 START_NOT_STICKY
             }
             ACTION_CHECK -> {
-                if (runJob?.isActive != true) startWork(checkOnly = true)
-                // A manual check must never restart later as a scheduled submission.
+                if (mode == Mode.SCHEDULE) return START_STICKY
+                if (mode == Mode.IDLE) startWork(checkOnly = true)
                 START_NOT_STICKY
             }
             else -> {
-                // Без дії — система сама перезапустила службу після смерті процесу.
                 val revived = intent?.action != ACTION_START
-                if (runJob?.isActive != true) startWork(revived = revived, interrupted = intent?.getBooleanExtra(EXTRA_INTERRUPTED, true) ?: true) else if (revived) keepArmed()
+                when (mode) {
+                    Mode.STOPPING -> if (revived) return START_NOT_STICKY
+                    Mode.SCHEDULE -> {
+                        if (revived) keepArmed()
+                        return START_STICKY
+                    }
+                    Mode.CHECK -> runJob?.cancel()
+                    Mode.IDLE -> Unit
+                }
+                startWork(revived = revived, interrupted = intent?.getBooleanExtra(EXTRA_INTERRUPTED, true) ?: true)
                 START_STICKY
             }
         }
@@ -179,13 +190,13 @@ class UnlockService : Service() {
 
     /** Змахнули зі списку останніх: частина прошивок одразу вбиває процес разом зі службою. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (runJob?.isActive == true) WakeGuard.reviveSoon(this)
+        if (mode == Mode.SCHEDULE && runJob?.isActive == true) WakeGuard.reviveSoon(this)
         super.onTaskRemoved(rootIntent)
     }
 
     private fun startWork(checkOnly: Boolean = false, revived: Boolean = false, interrupted: Boolean = false) {
         resultShown = false
-        stopRequested = false
+        mode = if (checkOnly) Mode.CHECK else Mode.SCHEDULE
         startForeground(STATUS_NOTIFICATION_ID, statusNotification("Підготовка…"))
         watchNetwork()
         val previous = runJob
@@ -208,8 +219,9 @@ class UnlockService : Service() {
                 }
                 runCycle(checkOnly, missed = if (revived && !checkOnly) missedWindow() else null)
             } catch (_: CancellationException) {
-                keepPlanned = !stopRequested
-                DebugLog.add(if (keepPlanned) "Службу зупинила система" else "Фонове завдання скасовано")
+                // Явна команда «Стоп» сама скасує план після завершення цієї задачі.
+                keepPlanned = true
+                DebugLog.add("Фонове завдання скасовано")
             } catch (t: Throwable) {
                 val msg = "Помилка: ${t.message ?: "невідома"}"
                 DebugLog.add("Помилка фонового завдання: ${t::class.simpleName ?: "невідома"}")
@@ -266,6 +278,7 @@ class UnlockService : Service() {
     private fun finishWork(job: Job) {
         if (runJob !== job) return
         runJob = null
+        mode = Mode.IDLE
         notifications.cancel(STATUS_INDICATOR_NOTIFICATION_ID)
         // Итог занимает место статуса только при включённых уведомлениях; иначе
         // «Фоновая задача активна» оставалась бы висеть после завершения.
@@ -842,12 +855,23 @@ class UnlockService : Service() {
 
     private fun stopWork(message: String) {
         publish(RunPhase.STOPPED, message)
-        stopRequested = true
-        runJob?.cancel() ?: scope.launch {
-            withContext(NonCancellable) { disarm() }
-            notifications.cancel(STATUS_INDICATOR_NOTIFICATION_ID)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+        if (mode == Mode.STOPPING) return
+        mode = Mode.STOPPING
+        resultShown = false
+        val previous = runJob
+        // Зареєструвати зупинку до повернення з onStartCommand. Наступний «Старт»
+        // дочекається очищення, навіть якщо попередня задача ще не почала роботу.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val stopping = coroutineContext.job
+            runJob = stopping
+            withContext(NonCancellable) {
+                try {
+                    previous?.cancelAndJoin()
+                    disarm()
+                } finally {
+                    withContext(Dispatchers.Main) { finishWork(stopping) }
+                }
+            }
         }
     }
 
@@ -987,7 +1011,7 @@ class UnlockService : Service() {
 
     override fun onDestroy() {
         // Службу зняла система: повертаємося за кілька секунд, а не аж за годину до півночі.
-        if (runJob?.isActive == true && !stopRequested && waitingFor != null) WakeGuard.reviveSoon(this)
+        if (mode == Mode.SCHEDULE && runJob?.isActive == true && waitingFor != null) WakeGuard.reviveSoon(this)
         unwatchNetwork()
         runJob?.cancel()
         letSleep()
