@@ -102,6 +102,10 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # Decode the signing key only after the regression tests pass.
+      - name: Run regression unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
       # Without the keystore secrets the APK gets a one-off debug signature.
       - name: Decode release keystore
         id: keystore
@@ -117,9 +121,6 @@ jobs:
           echo "RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           echo "signed=true" >> "$GITHUB_OUTPUT"
           echo "Keystore decoded: $(stat -c%s "$RUNNER_TEMP/release.jks") bytes"
-
-      - name: Run regression unit tests
-        run: ./gradlew :app:testDebugUnitTest
 
       - name: Build release APK
         env:
