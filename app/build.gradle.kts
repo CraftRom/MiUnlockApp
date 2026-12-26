@@ -116,6 +116,27 @@ tasks.register<Copy>("copyReleaseApk") {
     rename { "MiUnlockApp_$appVersionName.apk" }
 }
 
+// Robolectric 4.13 uses i6 SDK jars. Keep these in sync with @Config and compileSdk.
+// Resolve once through Gradle so the test JVM never needs a separate Maven download.
+// Resolve separately: Gradle would otherwise select only the highest version of this module.
+val robolectricSdks = listOf("12-robolectric-7732740-i6", "14-robolectric-10818077-i6").map { version ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$version@jar")
+    )
+}
+val sdkDirectory = layout.buildDirectory.dir("robolectric-sdks")
+val prepareRobolectricSdks by tasks.registering(Sync::class) {
+    from(robolectricSdks)
+    into(sdkDirectory)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(prepareRobolectricSdks)
+    inputs.files(robolectricSdks).withPropertyName("robolectricSdks").withPathSensitivity(PathSensitivity.NAME_ONLY)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", sdkDirectory.get().asFile.absolutePath)
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
