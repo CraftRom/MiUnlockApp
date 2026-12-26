@@ -54,8 +54,13 @@ android {
         // список можно через -PabiFilters=arm64-v8a
         val abis = (project.findProperty("abiFilters") as String?)
             ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
-            ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        ndk { abiFilters += abis }
+        ndk {
+            if (abis.isNullOrEmpty()) {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            } else {
+                abiFilters.addAll(abis)
+            }
+        }
     }
 
     signingConfigs {
@@ -133,9 +138,9 @@ dependencies {
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
-    testImplementation("com.squareup.okhttp3:mockwebserver:${libs.versions.okhttp.get()}")
+    testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.mockwebserver)
 }
 
 chaquopy {
