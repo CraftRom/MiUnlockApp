@@ -57,4 +57,21 @@ class ServiceLifecycleTest {
         service.get().onStartCommand(intent(UnlockService.ACTION_STOP), 0, 2)
         assertTrue("план лишився", eventually(false))
     }
+
+    @Test
+    fun cancelledPlanIgnoresQueuedWake() {
+        val service = Robolectric.buildService(UnlockService::class.java, intent(UnlockService.ACTION_WAKE)).create()
+        try {
+            service.startCommand(0, 1)
+            for (attempt in 1..150) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (shadowOf(service.get()).isStoppedBySelf) break
+                Thread.sleep(20)
+            }
+            assertTrue(shadowOf(service.get()).isStoppedBySelf)
+            assertTrue(runBlocking { !store.isArmed() })
+        } finally {
+            service.destroy()
+        }
+    }
 }

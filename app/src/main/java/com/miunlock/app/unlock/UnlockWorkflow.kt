@@ -412,19 +412,8 @@ class UnlockWorkflow(
                 "не вдалося отримати nonce в жодній зоні" + (lastError?.message?.let { " ($it)" } ?: ""),
             )
             if (!result.isOk) {
-                // Тело отказа — единственный источник подробностей. Сервер
-                // кладёт туда не только текст, поэтому печатаем все ключи,
-                // кроме зашифрованных, чтобы не гадать.
-                val fields = result.json.keys().asSequence()
-                    .filter { it != "encryptData" }
-                    .joinToString(", ") { key ->
-                        val value = result.json.opt(key)
-                        "$key=${value.toString().take(60)}"
-                    }
-                DebugLog.add(
-                    LogLevel.INFO, LogTag.API,
-                    "ahaUnlock: відмова ${result.code}, поля відповіді: $fields",
-                )
+                // Відповідь може містити ідентифікатори й токени. Журнал копіюють для підтримки.
+                DebugLog.add(LogLevel.INFO, LogTag.API, "ahaUnlock: відмова ${result.code}")
                 // Сервер называет uid, под которым оценивал запрос. Если он
                 // расходится с uid сессии — устройство привязано к другому
                 // аккаунту, и привязку надо делать тем, что в приложении.
@@ -433,7 +422,7 @@ class UnlockWorkflow(
                     val same = answered == session.userId
                     DebugLog.add(
                         LogLevel.INFO, LogTag.API,
-                        "ahaUnlock: uid сервера $answered, uid сесії ${session.userId} — " +
+                        "ahaUnlock: акаунти сервера та сесії — " +
                             if (same) "збігаються" else "РІЗНІ акаунти",
                     )
                 }
