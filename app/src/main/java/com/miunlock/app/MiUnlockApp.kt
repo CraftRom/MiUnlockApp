@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
-import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.miunlock.app.data.AppContainer
@@ -103,33 +102,31 @@ class MiUnlockApp : Application() {
     private fun crashFile() = File(filesDir, "last_crash.txt")
 
     private fun createChannels() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    UnlockService.STATUS_CHANNEL,
-                    getString(R.string.channel_status_name),
-                    NotificationManager.IMPORTANCE_HIGH,
-                ).apply { description = getString(R.string.channel_status_desc) }
-            )
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    UnlockService.RESULT_CHANNEL,
-                    getString(R.string.channel_result_name),
-                    NotificationManager.IMPORTANCE_HIGH,
-                ).apply { description = getString(R.string.channel_result_desc) }
-            )
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    UnlockService.STATUS_INDICATOR_CHANNEL,
-                    getString(R.string.channel_status_name),
-                    NotificationManager.IMPORTANCE_DEFAULT,
-                ).apply {
-                    description = getString(R.string.channel_status_desc)
-                    setSound(null, null)
-                }
-            )
-        }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                UnlockService.STATUS_CHANNEL,
+                getString(R.string.channel_status_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply { description = getString(R.string.channel_status_desc) }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                UnlockService.RESULT_CHANNEL,
+                getString(R.string.channel_result_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply { description = getString(R.string.channel_result_desc) }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                UnlockService.STATUS_INDICATOR_CHANNEL,
+                getString(R.string.channel_status_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = getString(R.string.channel_status_desc)
+                setSound(null, null)
+            }
+        )
     }
 
     private companion object {

@@ -52,7 +52,7 @@ Application mode:
 - Keep Xiaomi's last answer and its explanation on screen while waiting for the next quota.
 - Show local and Beijing time next to the quota countdown.
 - Optionally route Xiaomi Account sign-in, API checks, and the application request through an HTTP proxy.
-- Keep waiting in the background with the screen off: several system alarms wake the phone, the app comes back if the firmware stops it, and a change of network reopens the connection.
+- The app can wait with the screen off. System alarms help it resume if Android stops the process. A network change triggers a new connection. After using **Force stop** in Android settings, reopen the app and check the schedule.
 - Show a live status in notifications, including a stop button.
 - Detailed log of every step with a “Copy full log” button — if something fails, the whole log is one tap away. The log survives restarts, and sign-in data in it is hidden.
 - “App and updates” screen: a check at start and while waiting (can be turned off), release notes, download with progress and the system installer. The file is verified against the GitHub checksum and the signature of the installed version; installation does not start less than 15 minutes before sending.
