@@ -9,8 +9,6 @@ import android.os.Build
 import com.miunlock.app.MainActivity
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogTag
-import java.time.Instant
-import java.time.ZoneId
 
 /**
  * Будильник, який повертає подачу до життя.
@@ -51,24 +49,15 @@ internal object WakeGuard {
      */
     fun arm(context: Context, leftMs: Long): Boolean {
         cancel(context)
-        val exact = canBeExact(context)
-        val alarms = context.getSystemService(AlarmManager::class.java)
-        triggers(System.currentTimeMillis(), leftMs).forEachIndexed { index, at ->
-            schedule(context, alarms, index, at, exact)
-        }
-        // Питаємо систему, а не себе: деякі прошивки відкидають будильник мовчки.
-        val next = alarms.nextAlarmClock?.triggerTime?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime() }
-        DebugLog.add(
-            "Будильник подання: ${if (exact) "точний" else "приблизний, система не дозволила точний"}; " +
-                "найближчий у системі: ${next ?: "немає"}",
-        )
+        val times = triggers(System.currentTimeMillis(), leftMs)
+        val exact = schedule(context, times)
+        DebugLog.add("Будильники подання: ${times.size}, точні: $exact")
         return exact
     }
 
     /** Застосунок змахнули зі списку: якщо прошивка вб’є процес, служба повернеться за кілька секунд. */
     fun reviveSoon(context: Context) {
-        val alarms = context.getSystemService(AlarmManager::class.java)
-        schedule(context, alarms, REVIVE_CODE, System.currentTimeMillis() + REVIVE_DELAY_MS, canBeExact(context))
+        schedule(context, listOf(System.currentTimeMillis() + REVIVE_DELAY_MS), REVIVE_CODE)
     }
 
     /**
@@ -78,7 +67,7 @@ internal object WakeGuard {
     fun guard(context: Context, leftMs: Long) {
         if (leftMs < GUARD_MIN_MS) return
         val at = System.currentTimeMillis() + minOf(leftMs, GUARD_EVERY_MS)
-        schedule(context, context.getSystemService(AlarmManager::class.java), GUARD_CODE, at, exact = false)
+        schedule(context, listOf(at), GUARD_CODE)
     }
 
     fun cancel(context: Context) {
@@ -87,19 +76,23 @@ internal object WakeGuard {
     }
 
     @SuppressLint("MissingPermission") // дозвіл перевірено в canBeExact, відмову перехоплено
-    private fun schedule(context: Context, alarms: AlarmManager, code: Int, at: Long, exact: Boolean) {
-        val operation = pending(context, code)
-        try {
-            when {
-                !exact -> alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
-                code == REVIVE_CODE -> alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
-                // Саме setAlarmClock: Doze його не відкладає, а прошивки не чіпають, як звичайний будильник.
-                else -> alarms.setAlarmClock(AlarmManager.AlarmClockInfo(at, openApp(context)), operation)
-            }
-        } catch (e: SecurityException) {
-            DebugLog.warn(LogTag.APP, "точний будильник відхилено: ${e.message}")
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
-        }
+    private fun schedule(context: Context, times: List<Long>, firstCode: Int = 0): Boolean {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        return AlarmPlan.schedule(
+            times, firstCode != GUARD_CODE && canBeExact(context),
+            exact = { index, at ->
+                val operation = pending(context, firstCode + index)
+                if (firstCode == REVIVE_CODE) {
+                    alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, operation)
+                } else {
+                    alarms.setAlarmClock(AlarmManager.AlarmClockInfo(at, openApp(context)), operation)
+                }
+            },
+            approximate = { index, at ->
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, firstCode + index))
+            },
+            rejected = { DebugLog.warn(LogTag.APP, "точний будильник відхилено: ${it.message}") },
+        )
     }
 
     private fun pending(context: Context, code: Int): PendingIntent = PendingIntent.getBroadcast(

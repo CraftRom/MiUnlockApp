@@ -138,7 +138,20 @@ class UnlockService : Service() {
         }
     }
 
-    /** Будильник спрацював або змінився годинник, а служба жива: час міг зсунутися. */
+    private var exactAlarms = false
+
+    @Synchronized
+    private fun armWaiting(leftMs: Long) {
+        exactAlarms = WakeGuard.arm(this, leftMs)
+        if (!exactAlarms) stayAwake()
+    }
+
+    @Synchronized
+    private fun sleepIfSafe(clock: ClockAnchor, midnight: Instant) {
+        val leftMs = clock.nanosUntil(midnight) / 1_000_000
+        if (exactAlarms && leftMs > WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) letSleep()
+    }
+
     private fun keepArmed() {
         val clock = waitingClock ?: return
         val midnight = waitingFor ?: return
@@ -147,7 +160,7 @@ class UnlockService : Service() {
         val preflightDue = !preflightDone && leftMs <= WakeGuard.PREFLIGHT_MS + AWAKE_SLACK_MS
         if (preflightDue || leftMs <= WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) stayAwake()
         // Перша спроба вже відбулася: ставимо лише ті будильники, що ще попереду.
-        WakeGuard.arm(this, leftMs)
+        armWaiting(leftMs)
         pokes.trySend(Unit)
     }
 
@@ -184,6 +197,8 @@ class UnlockService : Service() {
             // Службу зняла система, а не людина: подача лишається запланованою.
             var keepPlanned = false
             try {
+                // Команда будильника могла стояти в черзі, поки людина скасувала план.
+                if (revived && !container.settingsStore.isArmed()) return@launch
                 stayAwake()
                 if (!checkOnly) {
                     if (revived && interrupted) reportInterruption()
@@ -460,7 +475,7 @@ class UnlockService : Service() {
         // Точний будильник сам розбудить телефон, тож до того він може спати:
         // за багатогодинне утримання частина прошивок убиває застосунок.
         preflightDone = leftMs <= WakeGuard.PREFLIGHT_MS + AWAKE_SLACK_MS
-        val exact = WakeGuard.arm(this, leftMs)
+        armWaiting(leftMs)
         if (known != null) publishWaiting(known, midnight) else publish(RunPhase.WAITING, WAITING_MESSAGE, midnight)
         if (leftMs > RECHECK_SECONDS * 1_000) measureLink(clock)
         if (leftMs > WakeGuard.PREFLIGHT_MS) {
@@ -475,10 +490,10 @@ class UnlockService : Service() {
                 if (late?.granted == true) return finishGranted(late)
                 DebugLog.add("Перевірка за ${after.toMinutes()} хв після подачі: дозволу ще немає")
                 // Далі телефон спить; наступна перевірка — коли він прокинеться.
-                if (exact) letSleep()
+                sleepIfSafe(clock, midnight)
             }
         }
-        if (exact && leftMs > WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) letSleep()
+        sleepIfSafe(clock, midnight)
 
         var status = known
         if (!preflightDone) {
@@ -489,7 +504,7 @@ class UnlockService : Service() {
             publishWaiting(status, midnight)
             measureLink(clock)
             preflightDone = true
-            if (exact) letSleep()
+            sleepIfSafe(clock, midnight)
         }
 
         // Остання перевірка: за годину людина могла ввійти знову або вимкнути VPN.
