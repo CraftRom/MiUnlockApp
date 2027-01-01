@@ -77,7 +77,7 @@ fun ApplyScreen(
     onConsole: () -> Unit,
     onSettings: () -> Unit,
     backgroundReady: Boolean = rememberBackgroundAccess().isReady,
-    conditions: NetworkConditions = rememberNetworkConditions(state.settings.proxy),
+    conditions: NetworkConditions = rememberNetworkConditions(state.settings.proxy, state.settings.wantsMobile),
     power: PowerState = rememberPower(),
     phone: PhoneFacts = rememberPhoneFacts(),
 ) {
@@ -196,9 +196,9 @@ fun ApplyScreen(
 
 /** Мережа на цю мить; перечитується, доки екран відкрито. */
 @Composable
-private fun rememberNetworkConditions(proxy: ProxySettings): NetworkConditions {
+private fun rememberNetworkConditions(proxy: ProxySettings, mobile: Boolean): NetworkConditions {
     val context = LocalContext.current
-    return rememberReading(proxy) { readNetwork(context, proxy) }
+    return rememberReading(proxy to mobile) { readNetwork(context, proxy, mobile) }
 }
 
 @Composable

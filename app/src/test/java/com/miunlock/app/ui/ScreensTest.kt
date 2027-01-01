@@ -289,6 +289,16 @@ class ScreensTest {
     }
 
     @Test
+    fun `заявку можна пустити через мобільний інтернет`() {
+        val sent = mutableListOf<AppIntent>()
+        show { ApplySettingsScreen(AppState(settings = signedIn), sent::add, {}) }
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Подавати через мобільний інтернет"))
+        rule.onNodeWithText("Подавати через мобільний інтернет").performClick()
+        assertEquals(listOf<AppIntent>(AppIntent.SetPreferMobile(true)), sent)
+        shot("apply_settings_mobile")
+    }
+
+    @Test
     fun `попередження веде до налаштувань фону`() {
         var opened = false
         show { ApplyScreen(AppState(settings = signedIn), {}, {}, {}, { opened = true }, backgroundReady = false, power = PowerState(percent = 80)) }
@@ -399,7 +409,7 @@ class ScreensTest {
         show(content = apply(state, NetworkConditions(transport = Transport.WIFI, slowBand = true)))
         rule.onNodeWithText("До подачі виправте: затримка до Xiaomi", substring = true).assertIsDisplayed()
         rule.onNode(hasScrollAction()).performScrollToNode(hasText("Момент надсилання"))
-        rule.onNodeWithText("• Краще перейти на мобільний інтернет: там 238 мс, розкид 5 мс.").assertExists()
+        rule.onNodeWithText("• Краще перейти на мобільний інтернет: там 238 мс, розкид 5 мс. Wi-Fi можна не вимикати", substring = true).assertExists()
         shot("apply_link_tips")
     }
 

@@ -45,6 +45,7 @@ class SettingsStore(private val context: Context) {
         val autoDelay = booleanPreferencesKey("auto_advance")
         // Новий ключ: старий зберігав «вимкнено», хоча людина його не обирала.
         val repeatDaily = booleanPreferencesKey("repeat_until_granted")
+        val preferMobile = booleanPreferencesKey("prefer_mobile")
         val proxyType = stringPreferencesKey("proxy_type")
         val proxyHost = stringPreferencesKey("proxy_host")
         val proxyPort = intPreferencesKey("proxy_port")
@@ -106,6 +107,7 @@ class SettingsStore(private val context: Context) {
             delayMs = (p[Keys.delayMs] ?: SubmitTiming.DEFAULT_ADVANCE_MS).coerceIn(0, SubmitTiming.MAX_ADVANCE_MS),
             autoDelay = p[Keys.autoDelay] ?: true,
             repeatDaily = p[Keys.repeatDaily] ?: true,
+            preferMobile = p[Keys.preferMobile] ?: false,
             proxyType = proxyType,
             httpProxy = ProxySettings(
                 type = ProxyType.HTTP,
@@ -148,6 +150,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.delayMs] = settings.delayMs.coerceIn(0, SubmitTiming.MAX_ADVANCE_MS)
             p[Keys.autoDelay] = settings.autoDelay
             p[Keys.repeatDaily] = settings.repeatDaily
+            p[Keys.preferMobile] = settings.preferMobile
             p[Keys.proxyType] = settings.proxyType.name
             p[Keys.httpProxyHost] = settings.httpProxy.host.trim()
             p[Keys.httpProxyPort] = settings.httpProxy.port.coerceIn(0, 65535)

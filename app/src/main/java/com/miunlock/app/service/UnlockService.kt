@@ -25,6 +25,7 @@ import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.data.NightQuota
 import com.miunlock.app.data.PingSeries
+import com.miunlock.app.data.Route
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.data.linkTiming
 import com.miunlock.app.data.readNetwork
@@ -36,6 +37,7 @@ import com.miunlock.app.domain.LinkTiming
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.ServiceSnapshot
 import com.miunlock.app.domain.SubmitTiming
+import com.miunlock.app.domain.Transport
 import com.miunlock.app.domain.UserSettings
 import com.miunlock.app.domain.defaultLanguage
 import com.miunlock.app.ui.localizedMessage
@@ -115,6 +117,11 @@ class UnlockService : Service() {
             // прогріте з’єднання в ній швидше за нове, тож міняємо його, лише коли її вже немає.
             val alive = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(previous) != null
             if (alive && _snapshot.value.phase == RunPhase.SENDING) return
+            if (container.mobile.route != null) {
+                // Заявка йде мобільною мережею, її ця зміна не стосується: оновлюємо лише запасне з’єднання.
+                container.api.dropConnections(XiaomiApi.BACKUP_LANE)
+                return
+            }
             networkEpoch++
             container.api.dropConnections()
             DebugLog.add("Мережу змінено: з’єднання буде відкрито наново")
@@ -205,11 +212,20 @@ class UnlockService : Service() {
 
     @Synchronized
     private fun sleepIfSafe(clock: ClockAnchor, midnight: Instant) {
-        val leftMs = clock.nanosUntil(midnight) / 1_000_000
-        if (!exactAlarms || leftMs <= WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) return
-        // Далі кілька годин тиші: відкрите з’єднання сервер закрив би сам і цим будив би модем.
+        if (closeNetwork(clock, midnight) && exactAlarms) letSleep()
+    }
+
+    /**
+     * Далі тиша: відкрите з’єднання сервер закрив би сам і цим будив би модем, а мобільна мережа поряд
+     * із Wi-Fi витрачала б батарею. Сам телефон при цьому може й не спати.
+     *
+     * @return false — подача вже близько, і мережа ще потрібна.
+     */
+    private fun closeNetwork(clock: ClockAnchor, midnight: Instant): Boolean {
+        if (clock.nanosUntil(midnight) / 1_000_000 <= WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) return false
+        container.mobile.release(this)
         container.api.dropConnections()
-        letSleep()
+        return true
     }
 
     private fun keepArmed() {
@@ -470,18 +486,39 @@ class UnlockService : Service() {
         renewal.cancel()
     }
 
+    /** Мережа, якою зараз ідуть запити: після її зміни замір уже нічого не каже. */
+    private val path get() = networkEpoch to container.mobile.route
+
     /** Мережа, у якій зроблено останній замір. */
-    private var measuredIn = 0
+    private var measuredIn: Pair<Int, Route?>? = null
+
+    /** Піднімає мобільну мережу, якщо людина її обрала; сон її відпускає. */
+    private suspend fun openMobile(settings: UserSettings) {
+        if (settings.wantsMobile) container.mobile.hold(this) else container.mobile.release(this)
+    }
+
+    /** @return false — мобільною мережею й не йшли, тож повторювати нічого. */
+    private fun leaveMobile(): Boolean {
+        if (container.mobile.route == null) return false
+        DebugLog.warn(LogTag.API, "мобільна мережа не відповідає — іду звичайною")
+        container.mobile.skip()
+        return true
+    }
+
+    private fun transport(settings: UserSettings): Transport? =
+        if (container.api.usesMobile(settings.proxy)) Transport.CELLULAR else readNetwork(this, settings.proxy).transport
 
     /** Замір для екрана й запасу: поточна затримка до Xiaomi і випередження, що з неї виходить. */
     private suspend fun measureLink(clock: ClockAnchor): LinkTiming? {
         val settings = container.settingsStore.current()
-        val epoch = networkEpoch
+        openMobile(settings)
+        val before = path
         val series = container.api.roundTrips(settings.proxy, samples = LIVE_SAMPLES)
-        val transport = readNetwork(this, settings.proxy).transport
+        if (series.samplesMs.isEmpty() && leaveMobile()) return measureLink(clock)
+        val transport = transport(settings)
         // Мережа змінилася посеред заміру: частина відповідей — ще з попередньої.
-        if (series.samplesMs.isEmpty() || epoch != networkEpoch) return null
-        measuredIn = epoch
+        if (series.samplesMs.isEmpty() || before != path) return null
+        measuredIn = before
         return linkTiming(series, SubmitTiming.advanceFor(series.samplesMs.min(), container.settingsStore.landingMs()), clock, transport)
             .also {
                 container.record(it)
@@ -504,7 +541,10 @@ class UnlockService : Service() {
 
     /** Що завадить подачі й що людина може виправити; null — усе гаразд. */
     private suspend fun obstacle(status: AccountStatus, midnight: Instant): String? {
-        val conditions = readNetwork(this, container.settingsStore.current().proxy)
+        val settings = container.settingsStore.current()
+        val viaMobile = container.mobile.route != null
+        val conditions = readNetwork(this, settings.proxy, viaMobile)
+            .copy(mobileMissing = settings.wantsMobile && !viaMobile)
         val power = readPower(this)
         DebugLog.add("Умови подачі: $conditions, $power, сесія ${if (status.needsLogin) "скінчилася" else "без зауважень"}")
         return when {
@@ -516,6 +556,8 @@ class UnlockService : Service() {
                 "Проксі стоїть у локальній мережі, а доступу до неї немає. Дозвольте його в налаштуваннях заявки."
             conditions.vpn || conditions.privateDns ->
                 "Вимкніть VPN і приватний DNS до надсилання: через них Xiaomi може відхилити заявку."
+            conditions.mobileMissing ->
+                "Мобільний інтернет недоступний, тож заявка піде через Wi-Fi. Увімкніть його, якщо хочете подавати через нього."
             power.isLow -> "Заряду лишилося ${power.percent}%. Поставте телефон на зарядку до надсилання."
             power.saver -> "Вимкніть режим енергозбереження до надсилання: він обмежує мережу у фоні."
             else -> null
@@ -604,6 +646,7 @@ class UnlockService : Service() {
             val renewal = scope.async { container.communitySession.renewIfExpired() }
             withTimeoutOrNull(RENEW_TIMEOUT_MS) { runCatching { renewal.await() } }
         }
+        closeNetwork(clock, midnight)
         // Заявку щойно розглянуто: дозвіл інколи з’являється згодом, хоч відповідь була «ліміт».
         if (previous != null && known?.isRefused != true && leftMs > WakeGuard.PREFLIGHT_MS + LATE_CHECKS.last().toMillis()) {
             for (after in LATE_CHECKS) {
@@ -693,12 +736,19 @@ class UnlockService : Service() {
         }
         // Один запит лише тримає з’єднання відкритим: без нього заявка чекала б на TCP і TLS.
         // Міряємо тут тільки тоді, коли запустили щойно або мережу змінено після заміру.
-        val measured = recent?.takeIf { measuredIn == networkEpoch }
-        val series = if (measured != null) {
-            container.api.warmUp(settings.proxy, timeoutMs = 1_200)
-            PingSeries(measured.samplesMs, measured.lost)
-        } else {
-            container.api.roundTrips(settings.proxy, samples = LATE_SAMPLES, timeoutMs = 1_200, budgetMs = 3_500)
+        var measured = recent?.takeIf { measuredIn == path }
+        var series = PingSeries(measured?.samplesMs.orEmpty(), measured?.lost ?: 0)
+        if (measured == null) {
+            // Через мобільну лишаємо час, щоб устигнути повернутися до звичайної.
+            val budgetMs = if (container.mobile.route != null) 2_500L else 3_500L
+            series = container.api.roundTrips(settings.proxy, samples = LATE_SAMPLES, timeoutMs = 1_200, budgetMs = budgetMs)
+        } else if (!container.api.warmUp(settings.proxy, timeoutMs = 1_200) && container.mobile.route != null) {
+            measured = null
+            series = PingSeries(emptyList())
+        }
+        if (series.samplesMs.isEmpty() && leaveMobile()) {
+            // Мобільна мережа зникла в останні секунди: звичайну ще встигаємо виміряти.
+            series = container.api.roundTrips(settings.proxy, samples = LATE_SAMPLES, timeoutMs = 800, budgetMs = 1_500)
         }
         val rtt = series.samplesMs.minOrNull()
         withTimeoutOrNull(1_000) { backup.await() }
@@ -710,7 +760,7 @@ class UnlockService : Service() {
         } + serverShift - if (settings.autoDelay && status?.isRefused == true) BLOCK_END_MARGIN_MS else 0
         val target = midnight.minusMillis(advance.toLong())
         if (rtt != null) {
-            val transport = measured?.transport ?: readNetwork(this, settings.proxy).transport
+            val transport = measured?.transport ?: transport(settings)
             container.record(linkTiming(series, advance, clock, transport).copy(clockShiftMs = serverShift))
         }
         DebugLog.add("Випередження: $advance мс (${if (settings.autoDelay) "авто, прихід через $landing мс після півночі, поправка годинника $serverShift мс" else "вручну"})")
@@ -899,6 +949,7 @@ class UnlockService : Service() {
      * сохранённому токену (он же называет часы), затем Mi Community.
      */
     private suspend fun accountStatus(settings: UserSettings, attempts: Int = 6): AccountStatus {
+        openMobile(settings)
         val stored = container.unlockStore.session()
         // Перед запросом обновляем cookies: токен живёт около часа, и с
         // истёкшим сервер отвечает 401.
@@ -943,6 +994,8 @@ class UnlockService : Service() {
                 throw e
             } catch (t: Throwable) {
                 last = t
+                // Одна невдача — випадковість, дві поспіль — привід спробувати звичайну мережу.
+                if (attempt >= 2) leaveMobile()
                 publish(RunPhase.CHECKING, "Мережева спроба $attempt/$attempts…", attempt = attempt)
                 delay((attempt * 1_000L).coerceAtMost(5_000L))
             }
@@ -1117,6 +1170,7 @@ class UnlockService : Service() {
 
     @Synchronized
     private fun letSleep() {
+        container.mobile.release(this)
         wakeLock?.takeIf { it.isHeld }?.release()
         wifiLock?.takeIf { it.isHeld }?.release()
     }

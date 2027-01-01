@@ -137,6 +137,24 @@ private fun BehaviourCard(state: AppState, dispatch: (AppIntent) -> Unit) {
             tr("Подавати щопівночі, доки Xiaomi не дасть дозвіл.", "Apply every midnight until Xiaomi grants the permission.", "每天零点自动申请，直到获得资格。"),
         )
         SwitchRow(
+            tr("Подавати через мобільний інтернет", "Apply over mobile data", "通过移动数据申请"),
+            settings.preferMobile,
+            { dispatch(AppIntent.SetPreferMobile(it)) },
+            if (settings.preferMobile && !settings.wantsMobile) {
+                tr(
+                    "Не діє, доки ввімкнено проксі в домашній мережі: через мобільний інтернет він недоступний.",
+                    "Has no effect while a proxy on the home network is on: it is unreachable over mobile data.",
+                    "启用本地网络代理时无效：无法通过移动数据访问该代理。",
+                )
+            } else {
+                tr(
+                    "Навіть коли телефон у Wi-Fi. Якщо мобільна мережа не відповість, заявка піде через Wi-Fi.",
+                    "Even when the phone is on Wi-Fi. If mobile data does not respond, Wi-Fi is used.",
+                    "即使手机已连接 Wi-Fi。如移动网络无响应，将改用 Wi-Fi。",
+                )
+            },
+        )
+        SwitchRow(
             tr("Продовжувати після перезавантаження", "Resume after reboot", "重启后自动恢复"),
             settings.autoResume,
             { dispatch(AppIntent.SetAutoResume(it)) },

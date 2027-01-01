@@ -100,7 +100,7 @@ data class ReadinessFacts(
 
     private fun networkLevel() = when {
         network.offline || network.captive || network.proxyBlocked -> ReadyLevel.PROBLEM
-        network.vpn || network.privateDns || network.proxy || network.unverified -> ReadyLevel.WARNING
+        network.vpn || network.privateDns || network.proxy || network.unverified || network.mobileMissing -> ReadyLevel.WARNING
         else -> ReadyLevel.OK
     }
 

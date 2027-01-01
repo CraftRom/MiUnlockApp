@@ -35,6 +35,8 @@ data class UserSettings(
     val autoDelay: Boolean = true,
     /** Квота исчерпана — ждать следующей полуночи, а не останавливаться. */
     val repeatDaily: Boolean = true,
+    /** Слати заявку через мобільний інтернет, навіть коли телефон у Wi-Fi. */
+    val preferMobile: Boolean = false,
     val proxyType: ProxyType = ProxyType.NONE,
     val httpProxy: ProxySettings = ProxySettings(type = ProxyType.HTTP),
     val autoResume: Boolean = true,
@@ -58,6 +60,8 @@ data class UserSettings(
             ProxyType.HTTP -> httpProxy
             ProxyType.NONE -> ProxySettings()
         }
+
+    val wantsMobile: Boolean get() = preferMobile && !(proxy.isEnabled && isNearbyHost(proxy.host))
 }
 
 /** @param unexplained відповідь ще не пояснено людині: «спробуйте завтра» — не відмова. */
@@ -134,6 +138,7 @@ sealed interface AppIntent {
     data class SetDelay(val value: Int) : AppIntent
     data object EnableAutoDelay : AppIntent
     data class SetRepeatDaily(val value: Boolean) : AppIntent
+    data class SetPreferMobile(val value: Boolean) : AppIntent
     data class SetProxy(val value: ProxySettings) : AppIntent
     data class SetAutoResume(val value: Boolean) : AppIntent
     data class SetVibration(val value: Boolean) : AppIntent

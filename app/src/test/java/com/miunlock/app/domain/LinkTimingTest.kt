@@ -41,6 +41,9 @@ class LinkTimingTest {
             listOf(LinkTip.WeakSignal, LinkTip.SlowBand, LinkTip.Compare(Transport.CELLULAR)),
             linkTips(shaky, wifi.copy(weakSignal = true, slowBand = true), emptyMap()),
         )
+        // Обрана мобільна мережа працює поряд із Wi-Fi: порівняти їх перемиканням не вийде.
+        val chosen = NetworkConditions(transport = Transport.CELLULAR, mobileByChoice = true)
+        assertEquals(emptyList<LinkTip>(), linkTips(shaky.copy(transport = Transport.CELLULAR), chosen, emptyMap()))
         // Друга мережа гірша: перемикатися нема куди.
         assertEquals(emptyList<LinkTip>(), linkTips(shaky, wifi, mapOf(Transport.CELLULAR to link(900, 905, transport = Transport.CELLULAR))))
     }

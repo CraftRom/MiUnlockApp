@@ -7,6 +7,7 @@ import com.miunlock.app.domain.ProxyType
 import com.miunlock.app.domain.AppIntent
 import com.miunlock.app.domain.AppState
 import com.miunlock.app.domain.Credentials
+import com.miunlock.app.domain.Transport
 import com.miunlock.app.data.AuthDump
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.XiaomiApi
@@ -112,6 +113,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             is AppIntent.SetDelay -> updateSettings { copy(delayMs = intent.value, autoDelay = false) }
             AppIntent.EnableAutoDelay -> updateSettings { copy(autoDelay = true) }
             is AppIntent.SetRepeatDaily -> updateSettings { copy(repeatDaily = intent.value) }
+            is AppIntent.SetPreferMobile -> updateSettings { copy(preferMobile = intent.value) }
             is AppIntent.SetProxy -> {
                 // Адресу зберігаємо й для вимкненого проксі, щоб не вводити її знову.
                 updateSettings { copy(proxyType = intent.value.type, httpProxy = intent.value.copy(type = ProxyType.HTTP)) }
@@ -187,6 +189,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             DebugLog.setAuthDump(AuthDump.forApply(credentials, savedSettings.proxy))
             val landing = app.container.settingsStore.landingMs()
+            if (savedSettings.wantsMobile) app.container.mobile.hold(this@MainViewModel)
             val clock = async { app.container.timeSync.sync() }
             var check = app.container.api.measureState(credentials, savedSettings.proxy, landing)
             // Сесію часто можна продовжити без пароля — тоді новий вхід не потрібен.
@@ -194,7 +197,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 check = app.container.api.measureState(app.container.settingsStore.current().credentials, savedSettings.proxy, landing)
             }
             app.container.account.value = AccountStatusChecker.fromState(check.state).toCheck()
-            val transport = readNetwork(app, savedSettings.proxy).transport
+            val transport = if (app.container.api.usesMobile(savedSettings.proxy)) {
+                Transport.CELLULAR
+            } else {
+                readNetwork(app, savedSettings.proxy).transport
+            }
             app.container.record(linkTiming(check.series, check.recommendedDelayMs, clock.await(), transport))
             app.container.communitySession.learnRegion()
             // Під час очікування ручне випередження лишаємо за людиною.
@@ -240,6 +247,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             DebugLog.error(LogTag.API, "Помилка перевірки: ${errorSummary(error)}")
             snackbar.value = "Помилка перевірки: ${proxyError(error)}"
         } finally {
+            app.container.mobile.release(this@MainViewModel)
             busy.value = false
         }
     }

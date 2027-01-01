@@ -106,6 +106,8 @@ internal fun localizedMessage(message: String, language: String): String {
             "Turn off power saving before sending: it restricts background network access."
         message.startsWith("Проксі стоїть у локальній мережі") ->
             "The proxy is on the local network, but access to it is not allowed. Allow it in the application settings."
+        message.startsWith("Мобільний інтернет недоступний") ->
+            "Mobile data is unavailable, so the application will go over Wi-Fi. Turn it on if you want to apply over it."
         message.startsWith("Android не дозволив роботу у фоні.") ->
             "Android did not allow background work. Open the app and start again."
         message.startsWith("Вимкніть VPN і приватний DNS") ->
@@ -219,6 +221,7 @@ private fun localizedMessageZh(message: String): String {
             "电量剩余 ${message.removePrefix("Заряду лишилося ").substringBefore("%")}%，请在提交前接上充电器。"
         message.startsWith("Вимкніть режим енергозбереження") -> "请在提交前关闭省电模式：它会限制后台网络。"
         message.startsWith("Проксі стоїть у локальній мережі") -> "代理位于本地网络，但未获得访问权限，请在申请设置中允许。"
+        message.startsWith("Мобільний інтернет недоступний") -> "移动数据不可用，申请将通过 Wi-Fi 发送。如需使用移动数据，请将其开启。"
         message.startsWith("Android не дозволив роботу у фоні.") -> "系统不允许后台运行，请打开应用并重新启动。"
         message.startsWith("Вимкніть VPN і приватний DNS") -> "请在提交前关闭 VPN 和私人 DNS，否则小米可能拒绝申请。"
         message == "Відповіді ще немає. За хвилину перевірю знову…" -> "暂无结果，一分钟后再次检查…"

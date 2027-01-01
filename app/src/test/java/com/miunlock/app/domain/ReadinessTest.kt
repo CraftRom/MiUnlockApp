@@ -52,6 +52,7 @@ class ReadinessTest {
         assertEquals(ReadyLevel.OK, good.copy(power = PowerState(percent = 20, charging = true)).level(ReadyItem.POWER))
         assertEquals(ReadyLevel.PROBLEM, good.copy(network = NetworkConditions(captive = true)).level(ReadyItem.NETWORK))
         assertEquals(ReadyLevel.PROBLEM, good.copy(network = NetworkConditions(proxy = true, proxyBlocked = true)).level(ReadyItem.NETWORK))
+        assertEquals(ReadyLevel.WARNING, good.copy(network = NetworkConditions(mobileMissing = true)).level(ReadyItem.NETWORK))
         val fix = good.copy(region = "CN", power = PowerState(saver = true), network = NetworkConditions(captive = true)).obstacles(now)
         assertEquals("лише те, що можна виправити", listOf(ReadyItem.NETWORK, ReadyItem.POWER), fix)
     }

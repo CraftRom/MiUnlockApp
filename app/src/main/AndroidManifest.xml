@@ -7,6 +7,8 @@
          остаётся работоспособным и без USB-host: требовать его нельзя. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Мобільна мережа поряд із Wi-Fi: система вмикає її на прохання застосунку. -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Без него кнопка «Отключить экономию батареи» молча ничего не делает. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
