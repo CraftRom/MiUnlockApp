@@ -1,6 +1,7 @@
 package com.miunlock.app.service
 
 import android.app.AlarmManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
@@ -21,7 +22,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 
 /** Подача переживає смерть процесу: будильник у системі та відновлення після нього. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [31, 34])
+@Config(sdk = [31, 34, 37])
 class WakeTest {
     private val app = ApplicationProvider.getApplicationContext<MiUnlockApp>()
     private val alarms = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -88,6 +89,13 @@ class WakeTest {
         assertTrue(ExitReason.isExpected(exitMs = 5 * hour, updatedMs = 5 * hour + 3_000, bootedMs = 0))
         assertTrue(ExitReason.isExpected(exitMs = 5 * hour, updatedMs = 0, bootedMs = 6 * hour))
         assertEquals(false, ExitReason.isExpected(exitMs = 5 * hour, updatedMs = hour, bootedMs = 2 * hour))
+    }
+
+    @Test
+    fun `межу пам’яті Android 17 названо, хоч окремого коду ще немає`() {
+        assertEquals("перевищено межу пам’яті", ExitReason.name(ApplicationExitInfo.REASON_OTHER, "MemoryLimiter:AnonSwap"))
+        assertEquals("перевищено межу пам’яті", ExitReason.name(17, null))
+        assertEquals("зупинено системою (код 13)", ExitReason.name(ApplicationExitInfo.REASON_OTHER, null))
     }
 
     @Test

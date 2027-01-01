@@ -1,10 +1,12 @@
 package com.miunlock.app.data
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -22,7 +24,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
-private val Context.dataStore by preferencesDataStore("mi_unlock_settings")
+private val Context.dataStore by preferencesDataStore("mi_unlock_settings", corruptionHandler = startOver("налаштування"))
+
+/** Пошкоджений файл (телефон вимкнувся посеред запису) інакше обривав би застосунок під час кожного запуску. */
+internal fun startOver(what: String) = ReplaceFileCorruptionHandler {
+    DebugLog.error(LogTag.APP, "сховище «$what» пошкоджено, починаю з порожнього: ${it.message}")
+    emptyPreferences()
+}
 
 class SettingsStore(private val context: Context) {
     private object Keys {
@@ -54,6 +62,9 @@ class SettingsStore(private val context: Context) {
         val wasRunning = booleanPreferencesKey("was_running")
         val armedFor = longPreferencesKey("armed_for")
         val interruptedAt = longPreferencesKey("interrupted_at")
+        /** Північ, за яку рахуємо заявки, і скільки їх уже пішло. */
+        val quotaNight = longPreferencesKey("quota_night")
+        val quotaSent = intPreferencesKey("quota_sent")
         val loginCookies = stringPreferencesKey("login_cookies")
         /** Токен, разом із яким отримано [loginCookies]: чужі cookies не підставляємо. */
         val loginToken = stringPreferencesKey("login_token")
@@ -181,6 +192,21 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setArmedFor(epochMs: Long) {
         context.dataStore.edit { it[Keys.armedFor] = epochMs }
+    }
+
+    /** Скільки заявок уже пішло за ніч [midnightMs]; переживає смерть процесу. */
+    suspend fun sentAt(midnightMs: Long): Int = sentAt(context.dataStore.data.first(), midnightMs)
+
+    private fun sentAt(p: Preferences, midnightMs: Long): Int =
+        if (p[Keys.quotaNight] == midnightMs) p[Keys.quotaSent] ?: 0 else 0
+
+    /** Записи можуть прийти не по черзі, тож лічильник лише зростає. */
+    suspend fun setSentAt(midnightMs: Long, count: Int) {
+        context.dataStore.edit {
+            val known = sentAt(it, midnightMs)
+            it[Keys.quotaNight] = midnightMs
+            it[Keys.quotaSent] = maxOf(known, count)
+        }
     }
 
     /** Дані входу, за якими сесію [token] можна продовжити без пароля. */

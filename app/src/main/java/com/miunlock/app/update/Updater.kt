@@ -19,6 +19,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,7 +60,12 @@ class Updater(
     private val app = context.applicationContext
     private val folder = File(app.cacheDir, "updates")
     private val saved = File(folder, "releases.json")
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, error ->
+            // Тиха перевірка йде й під час очікування: збій диска не має його обірвати.
+            DebugLog.warn(LogTag.APP, "оновлення: ${error::class.simpleName} ${error.message.orEmpty()}")
+        },
+    )
     private val client by lazy {
         OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }

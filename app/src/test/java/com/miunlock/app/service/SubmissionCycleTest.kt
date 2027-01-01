@@ -85,6 +85,8 @@ class SubmissionCycleTest {
         runBlocking {
             store.markRunning(false)
             store.setLandingMs(40)
+            // Лічильник ночі переживає службу, а сховище тут спільне для всіх тестів.
+            store.setSentAt(0, 0)
             store.setLastAnswer(null)
             store.update { copy(credentials = Credentials("token", "device"), repeatDaily = true) }
         }
@@ -186,6 +188,45 @@ class SubmissionCycleTest {
         verdict = """{"apply_result":1}"""
         startBefore(-5, UnlockService.ACTION_WAKE)
         assertTrue("${phase.phase} ${phase.message}", await(15) { arrivals.size == 1 && phase.phase == RunPhase.SUCCESS })
+    }
+
+    @Test
+    fun `вбита посеред подачі служба продовжує рахунок заявок, а не починає новий`() {
+        runBlocking {
+            store.markRunning(true)
+            store.setArmedFor(System.currentTimeMillis() - 5_000)
+            store.setSentAt(midnight.toEpochMilli(), 2)
+        }
+        repeat(9) { firstAnswers += """{"code":500,"msg":"busy"}""" }
+        startBefore(-5, UnlockService.ACTION_WAKE)
+        assertTrue("${phase.phase} ${phase.message}", await(25) { waitingForNextDay() })
+        assertEquals("третя заявка ночі — остання", 1, arrivals.size)
+        assertEquals(3, runBlocking { store.sentAt(midnight.toEpochMilli()) })
+    }
+
+    @Test
+    fun `вичерпаної ночі заявка більше не йде`() {
+        runBlocking {
+            store.markRunning(true)
+            store.setArmedFor(System.currentTimeMillis() - 5_000)
+            store.setSentAt(midnight.toEpochMilli(), 3)
+        }
+        startBefore(-5, UnlockService.ACTION_WAKE)
+        assertTrue("${phase.phase} ${phase.message}", await(15) { waitingForNextDay() })
+        assertEquals(0, arrivals.size)
+        assertTrue(runBlocking { store.isArmed() })
+    }
+
+    @Test
+    fun `випадкова помилка не скасовує плану`() {
+        var failures = 2
+        val exact = app.container.timeSync
+        app.container.timeSync = object : TimeSync() {
+            override suspend fun sync(): ClockAnchor = if (failures-- > 0) error("збій диска") else exact.sync()
+        }
+        startBefore(120)
+        assertTrue("${phase.phase} ${phase.message}", await(60) { phase.lastUpdated > startedAt && phase.phase == RunPhase.WAITING })
+        assertTrue(runBlocking { store.isArmed() })
     }
 
     @Test

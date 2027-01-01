@@ -4,11 +4,13 @@ import android.app.Application
 import android.content.Intent
 import android.hardware.usb.UsbDevice
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.miunlock.app.auth.PythonMiAuth
@@ -243,8 +245,9 @@ class UnlockViewModel(app: Application) : AndroidViewModel(app) {
         // Обновление cookies — общим компонентом: тот же путь нужен проверке
         // статуса в режиме подачи заявки.
         var prepared = refresher.refresh(session)
-        auth.applySession(prepared.cookies)
-        val account = auth.accountZone()
+        auth.setProxy(store.proxy())
+        // Зону питаємо саме для цієї сесії: у спільній могли лишитися cookies іншого акаунта.
+        val account = auth.accountZone(prepared.cookies)
         if (account.zone.isNotBlank() && account.zone != prepared.zone) {
             DebugLog.add(
                 t("Розблокування: зону уточнено — ", "Unlock: zone resolved — ") +
@@ -452,6 +455,12 @@ fun UnlockScreen(
 ) {
     val context = LocalContext.current
     val language = LocalLanguage.current
+    // Погаслий екран міг би приспати телефон між підписом Xiaomi та командою завантажувачу.
+    val view = LocalView.current
+    DisposableEffect(vm.state.running) {
+        view.keepScreenOn = vm.state.running
+        onDispose { view.keepScreenOn = false }
+    }
     UnlockScreenContent(
         state = vm.state,
         onBack = onBack,

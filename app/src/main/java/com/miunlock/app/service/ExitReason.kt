@@ -30,13 +30,19 @@ internal object ExitReason {
         val booted = System.currentTimeMillis() - SystemClock.elapsedRealtime()
         return Info(
             atMs = exit.timestamp,
-            text = listOfNotNull(name(exit.reason), exit.description).joinToString(" · "),
-            expected = isExpected(exit.timestamp, updated, booted),
+            text = listOfNotNull(name(exit.reason, exit.description), exit.description).joinToString(" · "),
+            expected = exit.reason == ApplicationExitInfo.REASON_PACKAGE_UPDATED || isExpected(exit.timestamp, updated, booted),
         )
     }
 
+    /** Перші випуски Android 17 не мають окремого коду для межі пам’яті: про неї каже лише опис. */
+    private const val MEMORY_LIMITER = "MemoryLimiter"
+
+    /** `REASON_MEMORY_LIMITER` з Android 17 QPR2: у compileSdk 37.0 назви ще немає. */
+    private const val MEMORY_LIMIT = 17
+
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun name(reason: Int): String = when (reason) {
+    internal fun name(reason: Int, description: String?): String = when (reason) {
         ApplicationExitInfo.REASON_LOW_MEMORY -> "бракувало пам’яті"
         ApplicationExitInfo.REASON_USER_REQUESTED -> "примусова зупинка"
         ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "надмірне споживання ресурсів"
@@ -44,6 +50,11 @@ internal object ExitReason {
         ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "збій застосунку"
         ApplicationExitInfo.REASON_ANR -> "застосунок не відповідав"
         ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "змінено дозволи"
-        else -> "зупинено системою (код $reason)"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "зупинено користувача телефона"
+        ApplicationExitInfo.REASON_FREEZER -> "система зупинила заморожений застосунок"
+        ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE -> "змінено стан застосунку"
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "оновлення застосунку"
+        MEMORY_LIMIT -> "перевищено межу пам’яті"
+        else -> if (description.orEmpty().startsWith(MEMORY_LIMITER)) "перевищено межу пам’яті" else "зупинено системою (код $reason)"
     }
 }

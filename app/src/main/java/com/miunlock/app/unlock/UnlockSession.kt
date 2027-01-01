@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.miunlock.app.data.startOver
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
 import kotlinx.coroutines.flow.Flow
@@ -45,7 +46,7 @@ data class UnlockSession(
 /** Токен телефона, прочитанный из fastboot. */
 data class SavedDeviceToken(val product: String, val token: String, val uid: String)
 
-private val Context.unlockDataStore by preferencesDataStore("mi_unlock_unlock_mode")
+private val Context.unlockDataStore by preferencesDataStore("mi_unlock_unlock_mode", corruptionHandler = startOver("сесія розблокування"))
 
 /**
  * Хранилище сессии разблокировки. Своё хранилище, чтобы не пересекаться

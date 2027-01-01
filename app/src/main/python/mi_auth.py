@@ -554,14 +554,6 @@ def refresh(sid, cookies_json):
     })
 
 
-def apply_session(cookies_json):
-    """Подставляет cookies сохранённой сессии: зону можно уточнить без нового входа."""
-    cookies = json.loads(cookies_json)
-    for key, value in cookies.items():
-        session.cookies.set(key, value)
-    return _reply({"ok": True, "cookies": len(cookies)})
-
-
 def account_zone(cookies_json=""):
     """Зона данных аккаунта — по официальному ответу Xiaomi, а не по догадке.
 

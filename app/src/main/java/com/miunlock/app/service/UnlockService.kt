@@ -11,6 +11,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.app.NotificationCompat
@@ -47,6 +48,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +71,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 class UnlockService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
+            // Допоміжна задача не варта всього застосунку: очікування триває далі.
+            DebugLog.error(LogTag.APP, "допоміжна задача служби: ${error::class.simpleName} ${error.message.orEmpty()}")
+        },
+    )
     private val container get() = (application as MiUnlockApp).container
     private var runJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -78,6 +85,13 @@ class UnlockService : Service() {
     // Команди й завершення роботи змінюють режим лише в головному потоці.
     private enum class Mode { IDLE, CHECK, SCHEDULE, STOPPING }
     private var mode = Mode.IDLE
+        set(value) {
+            field = value
+            isScheduling = value == Mode.SCHEDULE
+        }
+
+    /** Остання команда, яку служба вже побачила. */
+    private var lastStartId = 0
 
     /** Точний годинник і північ, на яку чекаємо. */
     @Volatile private var waitingClock: ClockAnchor? = null
@@ -122,6 +136,7 @@ class UnlockService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         return when (intent?.action) {
             ACTION_STOP -> {
                 stopWork("Зупинено користувачем")
@@ -129,7 +144,7 @@ class UnlockService : Service() {
             }
             ACTION_CHECK -> {
                 if (mode == Mode.SCHEDULE) return START_STICKY
-                if (mode == Mode.IDLE) startWork(checkOnly = true)
+                if (mode == Mode.IDLE && enterForeground(byPerson = true)) startWork(checkOnly = true)
                 START_NOT_STICKY
             }
             else -> {
@@ -143,11 +158,42 @@ class UnlockService : Service() {
                     Mode.CHECK -> runJob?.cancel()
                     Mode.IDLE -> Unit
                 }
+                if (!enterForeground(byPerson = !revived, bySystem = intent == null)) return START_NOT_STICKY
                 startWork(revived = revived, interrupted = intent?.getBooleanExtra(EXTRA_INTERRUPTED, true) ?: true)
                 START_STICKY
             }
         }
     }
+
+    /**
+     * Android може не пустити службу на передній план, коли запуск прийшов не від людини.
+     * Неперехоплена відмова обірвала б застосунок.
+     *
+     * @param bySystem система сама перезапустила службу після зупинки: права вийти на передній план
+     * такий запуск не має, а спрацювання точного будильника — має.
+     */
+    private fun enterForeground(byPerson: Boolean, bySystem: Boolean = false): Boolean {
+        try {
+            startForeground(STATUS_NOTIFICATION_ID, statusNotification("Підготовка…"))
+            return true
+        } catch (e: Exception) {
+            DebugLog.error(LogTag.APP, "Android не дозволив роботу у фоні: ${e::class.simpleName} ${e.message.orEmpty()}")
+        }
+        mode = Mode.IDLE
+        if (byPerson) {
+            _snapshot.value = ServiceSnapshot(RunPhase.ERROR, NOT_ALLOWED_MESSAGE)
+        } else {
+            // Чи подача ще потрібна, перевірить приймач.
+            WakeGuard.arm(this, phoneMsToMidnight())
+            if (bySystem) WakeGuard.reviveSoon(this) else (application as MiUnlockApp).notifyNeedsOpening()
+        }
+        stopSelf(lastStartId)
+        return false
+    }
+
+    /** Приблизно, за годинником телефона: точний час потребує мережі, а будильники потрібні вже. */
+    private fun phoneMsToMidnight(): Long =
+        Instant.now().let { Duration.between(it, SubmitTiming.nextMidnight(it)).toMillis() }
 
     private var exactAlarms = false
 
@@ -160,7 +206,10 @@ class UnlockService : Service() {
     @Synchronized
     private fun sleepIfSafe(clock: ClockAnchor, midnight: Instant) {
         val leftMs = clock.nanosUntil(midnight) / 1_000_000
-        if (exactAlarms && leftMs > WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) letSleep()
+        if (!exactAlarms || leftMs <= WakeGuard.AWAKE_MS + AWAKE_SLACK_MS) return
+        // Далі кілька годин тиші: відкрите з’єднання сервер закрив би сам і цим будив би модем.
+        container.api.dropConnections()
+        letSleep()
     }
 
     private fun keepArmed() {
@@ -197,7 +246,6 @@ class UnlockService : Service() {
     private fun startWork(checkOnly: Boolean = false, revived: Boolean = false, interrupted: Boolean = false) {
         resultShown = false
         mode = if (checkOnly) Mode.CHECK else Mode.SCHEDULE
-        startForeground(STATUS_NOTIFICATION_ID, statusNotification("Підготовка…"))
         watchNetwork()
         val previous = runJob
         lateinit var job: Job
@@ -216,8 +264,10 @@ class UnlockService : Service() {
                     // Нове очікування починає історію зупинок спочатку.
                     if (!revived) container.settingsStore.setInterruptedAt(null)
                     container.settingsStore.markRunning(true)
+                    // Перша перевірка триває хвилини, і вбити процес можуть уже під час неї.
+                    WakeGuard.arm(this@UnlockService, phoneMsToMidnight())
                 }
-                runCycle(checkOnly, missed = if (revived && !checkOnly) missedWindow() else null)
+                runPersistently(checkOnly, missed = if (revived && !checkOnly) missedWindow() else null)
             } catch (_: CancellationException) {
                 // Явна команда «Стоп» сама скасує план після завершення цієї задачі.
                 keepPlanned = true
@@ -241,6 +291,34 @@ class UnlockService : Service() {
         runJob = job
         job.start()
     }
+
+    /**
+     * Очікування триває добами, і одна випадкова помилка (диск, прошивка) не має скасовувати плану.
+     * Кілька поспіль — уже не випадковість: тоді говоримо людині.
+     */
+    private suspend fun runPersistently(checkOnly: Boolean, missed: Long?) {
+        var failures = 0
+        var missedAt = missed
+        while (true) {
+            val startedAt = SystemClock.elapsedRealtime()
+            try {
+                return runCycle(checkOnly, missedAt)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (SystemClock.elapsedRealtime() - startedAt > STEADY_MS) failures = 0
+                if (checkOnly || e is NoAccountException || ++failures > MAX_FAILURES) throw e
+                DebugLog.error(LogTag.APP, "очікування обірвала помилка ($failures/$MAX_FAILURES): ${e::class.simpleName} ${e.message.orEmpty()}")
+                stayAwake()
+                publish(RunPhase.CHECKING, "Помилка: ${e.message ?: "невідома"}")
+                delay(RESTART_PAUSE_MS * failures)
+                missedAt = missedWindow()
+            }
+        }
+    }
+
+    /** Без даних входу подавати нічого: повтори не допоможуть. */
+    private class NoAccountException : IllegalStateException("Вкажіть serviceToken і deviceId")
 
     private suspend fun disarm() {
         container.settingsStore.markRunning(false)
@@ -282,10 +360,15 @@ class UnlockService : Service() {
         notifications.cancel(STATUS_INDICATOR_NOTIFICATION_ID)
         // Итог занимает место статуса только при включённых уведомлениях; иначе
         // «Фоновая задача активна» оставалась бы висеть после завершения.
-        stopForeground(
-            if (resultShown && statusNotificationsEnabled) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE,
-        )
-        stopSelf()
+        if (resultShown && statusNotificationsEnabled) {
+            stopForeground(STOP_FOREGROUND_DETACH)
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            // «Стоп» без активної задачі: сповіщення не прив’язане до служби, і система його не прибере.
+            notifications.cancel(STATUS_NOTIFICATION_ID)
+        }
+        // Нова команда могла вже надійти, але ще чекати в черзі: зупинка без номера обірвала б і її.
+        stopSelf(lastStartId)
     }
 
     private suspend fun runCycle(checkOnly: Boolean, missed: Long?) {
@@ -295,7 +378,7 @@ class UnlockService : Service() {
         language = settings.language
         val hasToken = container.unlockStore.deviceToken() != null &&
             container.unlockStore.session().isValid
-        require(settings.credentials.isValid || hasToken) { "Вкажіть serviceToken і deviceId" }
+        if (!settings.credentials.isValid && !hasToken) throw NoAccountException()
 
         publish(RunPhase.CHECKING, "Перевіряю стан акаунта…")
         // После перезагрузки сеть поднимается не сразу — подаче даём запас терпения.
@@ -419,6 +502,8 @@ class UnlockService : Service() {
             status.needsLogin -> "Сесія Xiaomi закінчилася. Увійдіть знову до надсилання, інакше заявку не розглянуть."
             conditions.offline -> OFFLINE_MESSAGE
             conditions.captive -> "Мережа Wi-Fi просить увійти на своїй сторінці. Зробіть це або ввімкніть іншу мережу до надсилання."
+            conditions.proxyBlocked ->
+                "Проксі стоїть у локальній мережі, а доступу до неї немає. Дозвольте його в налаштуваннях заявки."
             conditions.vpn || conditions.privateDns ->
                 "Вимкніть VPN і приватний DNS до надсилання: через них Xiaomi може відхилити заявку."
             power.isLow -> "Заряду лишилося ${power.percent}%. Поставте телефон на зарядку до надсилання."
@@ -462,13 +547,25 @@ class UnlockService : Service() {
         return AccountStatus(granted = false, message = "Мережева помилка", canApply = false, failed = true)
     }
 
+    /** Лічильник заявок цієї ночі: якщо процес уб’ють посеред подачі, нова служба продовжить рахунок. */
+    private suspend fun quotaFor(midnight: Instant): NightQuota {
+        val night = midnight.toEpochMilli()
+        return NightQuota(already = container.settingsStore.sentAt(night)) { count ->
+            scope.launch { container.settingsStore.setSentAt(night, count) }
+        }
+    }
+
     /** Служба ожила невдовзі після півночі: квота ще може бути, тож не чекаємо добу. */
     private suspend fun submitLate(): Instant? {
         val midnight = SubmitTiming.nextMidnight(container.timeSync.sync().now()).minus(Duration.ofDays(1))
         val settings = container.settingsStore.current()
+        val quota = quotaFor(midnight)
+        if (quota.isSpent) {
+            DebugLog.warn(LogTag.API, "цієї ночі всі спроби вже використано — чекаю наступної")
+            return midnight
+        }
         DebugLog.warn(LogTag.API, "північ пропущено щойно — надсилаю заявку одразу")
         publish(RunPhase.SENDING, "Надсилаю заявку…", midnight)
-        val quota = NightQuota()
         val first = delivered { Submitter(container.api, quota = quota).resend(settings.credentials, settings.proxy) }
         return conclude(first, midnight, midnight, settings.repeatDaily, quota)
     }
@@ -606,11 +703,11 @@ class UnlockService : Service() {
         DebugLog.add("Випередження: $advance мс (${if (settings.autoDelay) "авто, прихід через $landing мс після півночі, поправка годинника $serverShift мс" else "вручну"})")
         // Людина могла ввійти знову вже після останньої перевірки.
         val credentials = container.settingsStore.current().credentials
+        val quota = quotaFor(midnight)
         // Всё видимое — заранее: между расчётным моментом и запросом не должно
         // быть ни уведомлений, ни журнала.
         publish(RunPhase.SENDING, "Надсилаю заявку…", target)
 
-        val quota = NightQuota()
         val first = delivered {
             Submitter(container.api, quota = quota).send(credentials, settings.proxy, BACKUP_AFTER_MS) {
                 clock.nanosUntil(target)
@@ -893,6 +990,8 @@ class UnlockService : Service() {
         .setCategory(NotificationCompat.CATEGORY_SERVICE)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
+        // З Android 12 система інакше ховає сповіщення перші десять секунд.
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         .setContentIntent(openAppIntent())
         .countdown()
         .apply {
@@ -1011,7 +1110,9 @@ class UnlockService : Service() {
 
     override fun onDestroy() {
         // Службу зняла система: повертаємося за кілька секунд, а не аж за годину до півночі.
-        if (mode == Mode.SCHEDULE && runJob?.isActive == true && waitingFor != null) WakeGuard.reviveSoon(this)
+        // Чи подача ще потрібна, перевірить приймач.
+        if (mode == Mode.SCHEDULE && runJob?.isActive == true) WakeGuard.reviveSoon(this)
+        isScheduling = false
         unwatchNetwork()
         runJob?.cancel()
         letSleep()
@@ -1073,6 +1174,7 @@ class UnlockService : Service() {
         private const val BLOCK_END_MARGIN_MS = 200
         private const val OFFLINE_MESSAGE = "Немає інтернету. Увімкніть мережу до надсилання."
         private const val WAITING_MESSAGE = "Чекаю на вікно подання"
+        internal const val NOT_ALLOWED_MESSAGE = "Android не дозволив роботу у фоні. Відкрийте застосунок і запустіть ще раз."
         private const val WARM_SECONDS = 9L
 
         /** Пізніше заміру не починаємо: на повільній мережі він тривав би до самої підготовки. */
@@ -1082,6 +1184,16 @@ class UnlockService : Service() {
         private const val AWAKE_SLACK_MS = 30_000L
         private const val HURRY_CHECK_MS = 20_000L
         private const val FULL_CHECK_MS = 180_000L
+
+        /** Скільки збоїв поспіль терпимо і коли попередні вже не рахуються. */
+        private const val MAX_FAILURES = 5
+        private const val RESTART_PAUSE_MS = 15_000L
+        private const val STEADY_MS = 10 * 60_000L
+
+        /** Служба жива й веде подачу; стан на екрані міг лишитися від уже вбитої. */
+        @Volatile
+        var isScheduling = false
+            private set
 
         private val _snapshot = MutableStateFlow(ServiceSnapshot())
         val snapshot = _snapshot.asStateFlow()

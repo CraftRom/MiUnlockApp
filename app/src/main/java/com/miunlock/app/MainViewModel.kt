@@ -42,14 +42,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // а без сессии в нём нечего разбирать.
             refreshAuthDump()
         }
-        viewModelScope.launch { resumeInterrupted() }
     }
 
-    /** Прошивка вбила процес під час очікування: продовжуємо, щойно застосунок відкрили. */
-    private suspend fun resumeInterrupted() {
-        if (UnlockService.snapshot.value.phase.isRunning || !app.container.settingsStore.isArmed()) return
-        runCatching { UnlockService.wake(app) }
-            .onFailure { DebugLog.error(LogTag.APP, "очікування не відновлено: ${it.message}") }
+    /** Прошивка вбила службу під час очікування: продовжуємо щоразу, коли застосунок відкрили. */
+    fun resumeInterrupted() {
+        viewModelScope.launch {
+            if (UnlockService.isScheduling || !app.container.settingsStore.isArmed()) return@launch
+            runCatching { UnlockService.wake(app) }
+                .onFailure { DebugLog.error(LogTag.APP, "очікування не відновлено: ${it.message}") }
+        }
     }
 
     /** Обновляет блок сессии в журнале: по нему видно, полна ли сессия и тот ли это аккаунт. */
@@ -151,7 +152,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return@launch
         }
         DebugLog.add("Запуск фонового подання заявки")
-        UnlockService.start(getApplication())
+        // Поки зберігали дані, застосунок могли згорнути, а з фону Android службу не запускає.
+        runCatching { UnlockService.start(getApplication()) }.onFailure {
+            DebugLog.error(LogTag.APP, "службу не запущено: ${it.message}")
+            snackbar.value = UnlockService.NOT_ALLOWED_MESSAGE
+        }
     }
 
     /**
