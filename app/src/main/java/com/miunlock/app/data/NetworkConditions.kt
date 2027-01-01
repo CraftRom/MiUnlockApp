@@ -1,6 +1,8 @@
 package com.miunlock.app.data
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiInfo
@@ -11,6 +13,7 @@ import com.miunlock.app.domain.NetworkConditions
 import com.miunlock.app.domain.PowerState
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.Transport
+import com.miunlock.app.domain.isLocalHost
 
 /** Слабший сигнал Wi-Fi губить пакети. */
 private const val WEAK_WIFI_DBM = -72
@@ -31,6 +34,7 @@ fun readNetwork(context: Context, proxy: ProxySettings): NetworkConditions {
         privateDns = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
             !manager.getLinkProperties(network)?.privateDnsServerName.isNullOrBlank(),
         proxy = proxy.isEnabled,
+        proxyBlocked = proxy.isEnabled && isLocalHost(proxy.host) && !localNetworkAllowed(context),
         transport = transport,
         captive = now.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
         unverified = online && !now.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
@@ -40,6 +44,11 @@ fun readNetwork(context: Context, proxy: ProxySettings): NetworkConditions {
             ((now.transportInfo as? WifiInfo)?.frequency ?: 0) in 1..BAND_24_END_MHZ,
     )
 }
+
+/** До Android 17 окремого дозволу на локальну мережу немає. */
+fun localNetworkAllowed(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
+        context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
 /** Під VPN видно й мережу, якою він іде. */
 private fun transportOf(capabilities: NetworkCapabilities): Transport = when {

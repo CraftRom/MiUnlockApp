@@ -19,7 +19,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -92,17 +91,17 @@ fun ApplyScreen(
     // Дозвіл просимо тоді, коли він потрібен — під час запуску. Відмова подачі
     // не скасовує: служба працює й без видимого сповіщення.
     val startAfterPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
+        ActivityResultContracts.RequestMultiplePermissions(),
     ) { dispatch(AppIntent.Start) }
     val start = {
-        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        val needsNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
-        if (needsPermission) {
-            startAfterPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            dispatch(AppIntent.Start)
-        }
+        val missing = listOfNotNull(
+            Manifest.permission.POST_NOTIFICATIONS.takeIf { needsNotifications },
+            Manifest.permission.ACCESS_LOCAL_NETWORK.takeIf { conditions.proxyBlocked },
+        )
+        if (missing.isEmpty()) dispatch(AppIntent.Start) else startAfterPermission.launch(missing.toTypedArray())
     }
     val signIn = {
         context.startActivity(Intent(context, MiLoginActivity::class.java).putExtra("language", language))
@@ -141,7 +140,7 @@ fun ApplyScreen(
                 )
 
                 else -> {
-                    OutlinedButton(
+                    SecondaryButton(
                         onClick = { dispatch(AppIntent.CheckNow) },
                         enabled = !state.isBusy,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),

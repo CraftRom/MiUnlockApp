@@ -51,6 +51,7 @@ class ReadinessTest {
         assertEquals(ReadyLevel.WARNING, good.copy(power = PowerState(percent = 20)).level(ReadyItem.POWER))
         assertEquals(ReadyLevel.OK, good.copy(power = PowerState(percent = 20, charging = true)).level(ReadyItem.POWER))
         assertEquals(ReadyLevel.PROBLEM, good.copy(network = NetworkConditions(captive = true)).level(ReadyItem.NETWORK))
+        assertEquals(ReadyLevel.PROBLEM, good.copy(network = NetworkConditions(proxy = true, proxyBlocked = true)).level(ReadyItem.NETWORK))
         val fix = good.copy(region = "CN", power = PowerState(saver = true), network = NetworkConditions(captive = true)).obstacles(now)
         assertEquals("лише те, що можна виправити", listOf(ReadyItem.NETWORK, ReadyItem.POWER), fix)
     }
@@ -88,6 +89,8 @@ class ReadinessTest {
         assertEquals("MI", ReadinessFacts.firmwareRegion("OS2.0.5.0.VNCMIXM"))
         assertEquals("CN", ReadinessFacts.firmwareRegion("OS1.0.203.0.UNCCNXM"))
         assertEquals("EU", ReadinessFacts.firmwareRegion("V14.0.3.0.TLFEUXM"))
+        assertEquals("HyperOS 4 дописує номер складання", "EU", ReadinessFacts.firmwareRegion("OS4.0.3.0.XPCEUXM.D01"))
+        assertEquals("CN", ReadinessFacts.firmwareRegion("OS4.0.12.0.XPCCNXM"))
         assertEquals("", ReadinessFacts.firmwareRegion("eng.builder.20260101"))
     }
 }

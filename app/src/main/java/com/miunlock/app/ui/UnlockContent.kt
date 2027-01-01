@@ -12,7 +12,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,7 +68,7 @@ internal fun UnlockScreenContent(
                     enabled = !state.running,
                 )
                 else -> {
-                    OutlinedButton(
+                    SecondaryButton(
                         onClick = onScan,
                         enabled = !state.running,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
@@ -356,7 +355,7 @@ internal fun UnlockSettingsScreen(
         }
         if (state.session.isValid) {
             item {
-                OutlinedButton(
+                SecondaryButton(
                     onClick = onLogout,
                     enabled = !state.running,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp),

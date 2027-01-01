@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     id("com.chaquo.python")
 }
@@ -33,7 +32,7 @@ if (!hasReleaseSigning) {
 
 android {
     namespace = "com.miunlock.app"
-    compileSdk = 34
+    compileSdk = 37
 
     // Юнит-тесты идут на JVM, где android.util.Log отсутствует. Возврат
     // значений по умолчанию позволяет проверять логику, которая пишет в журнал.
@@ -44,12 +43,10 @@ android {
     defaultConfig {
         applicationId = "com.miunlock.app"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersionName
         vectorDrawables { useSupportLibrary = true }
-        // Лише мови застосунку: бібліотеки AndroidX приносять ще кілька десятків.
-        resourceConfigurations += listOf("en", "uk", "zh", "zh-rCN")
         // ARM для телефонов и x86_64 для Chromebook (ARCVM). Переопределить
         // список можно через -PabiFilters=arm64-v8a
         val abis = (project.findProperty("abiFilters") as String?)
@@ -89,7 +86,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    // Лише мови застосунку: бібліотеки AndroidX приносять ще кілька десятків.
+    androidResources { localeFilters += listOf("en", "uk", "zh", "zh-rCN") }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -109,6 +107,8 @@ android {
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
 
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+
 tasks.register<Copy>("copyReleaseApk") {
     dependsOn("assembleRelease")
     from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
@@ -116,16 +116,16 @@ tasks.register<Copy>("copyReleaseApk") {
     rename { "MiUnlockApp_$appVersionName.apk" }
 }
 
-// Robolectric 4.13 uses i6 SDK jars. Keep these in sync with @Config and compileSdk.
+// Robolectric 4.18 uses i7 SDK jars. Keep these in sync with @Config and compileSdk.
 // Resolve once through Gradle so the test JVM never needs a separate Maven download.
 // Resolve separately: Gradle would otherwise select only the highest version of this module.
-val robolectricSdks = listOf("12-robolectric-7732740-i6", "14-robolectric-10818077-i6").map { version ->
+val robolectricSdks = listOf("12-robolectric-7732740-i7", "14-robolectric-10818077-i7", "17-robolectric-16653203-i7").map { version ->
     configurations.detachedConfiguration(
         dependencies.create("org.robolectric:android-all-instrumented:$version@jar")
     )
 }
 val sdkDirectory = layout.buildDirectory.dir("robolectric-sdks")
-val prepareRobolectricSdks by tasks.registering(Sync::class) {
+val prepareRobolectricSdks = tasks.register<Sync>("prepareRobolectricSdks") {
     from(robolectricSdks)
     into(sdkDirectory)
 }

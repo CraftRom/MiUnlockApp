@@ -94,7 +94,7 @@ data class ReadinessFacts(
     }
 
     private fun networkLevel() = when {
-        network.offline || network.captive -> ReadyLevel.PROBLEM
+        network.offline || network.captive || network.proxyBlocked -> ReadyLevel.PROBLEM
         network.vpn || network.privateDns || network.proxy || network.unverified -> ReadyLevel.WARNING
         else -> ReadyLevel.OK
     }
@@ -121,9 +121,12 @@ data class ReadinessFacts(
         const val MAINLAND = "CN"
         const val INDIA = "IN"
         private val FIXABLE = setOf(ReadyItem.SESSION, ReadyItem.NETWORK, ReadyItem.DELAY, ReadyItem.BACKGROUND, ReadyItem.POWER)
-        private val FIRMWARE = Regex("""\.[A-Z]{3}([A-Z]{2})[A-Z]{2}$""")
+        private val FIRMWARE = Regex("""\.[A-Z]{3}([A-Z]{2})[A-Z]{2}(?:\.[A-Z0-9]+)?$""")
 
-        /** Регіон у назві прошивки MIUI та HyperOS: `OS2.0.5.0.VNCMIXM` — MI, `…UNCCNXM` — CN. */
+        /**
+         * Регіон у назві прошивки MIUI та HyperOS: `OS2.0.5.0.VNCMIXM` — MI, `…UNCCNXM` — CN.
+         * HyperOS 4 дописує ще номер складання: `OS4.0.3.0.XPCEUXM.D01`.
+         */
         fun firmwareRegion(incremental: String): String = FIRMWARE.find(incremental.trim())?.groupValues?.get(1).orEmpty()
     }
 }

@@ -11,7 +11,6 @@ import android.provider.Settings
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -121,7 +120,7 @@ internal fun VendorCard(guide: VendorGuide = remember { VendorGuide.current() })
             ),
         )
         Steps(guide.steps.map { it.pick(language) })
-        OutlinedButton(onClick = { guide.open(context) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        SecondaryButton(onClick = { guide.open(context) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(tr("Відкрити налаштування телефона", "Open phone settings", "打开手机设置"))
         }
     }

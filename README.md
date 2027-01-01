@@ -70,7 +70,7 @@ After that the app tells you about new versions itself. On the first update Andr
 
 ## Compatibility
 
-- Android 8.0 (API 26) or newer.
+- Android 8.0 (API 26) through Android 17 (API 37), which HyperOS 4 is based on.
 - ARM processors: **arm64-v8a** (ARMv8, 64-bit) and **armeabi-v7a** (ARMv7, 32-bit).
 - **x86_64** processors (64-bit): Chromebooks (ARCVM), Intel/AMD devices and emulators (32-bit x86 is not supported).
 - Unlock mode needs USB host (OTG): the target phone is connected to this phone.
@@ -126,9 +126,10 @@ On Chromebook (ARCVM) USB passthrough is handled by ChromeOS itself and depends 
 The app is not distributed through an app store, so MIUI, HyperOS and realme may show warnings. All of them are about installing and background work, not about your data.
 
 - **"App could not be verified" or "risky app".** That is the built-in firmware scanner reacting to a self-signed APK. Install anyway.
-- **"App built for an older version of Android".** Shows up on new firmware, does not block the install.
+- **"App built for an older version of Android".** Could show up with version 1.7.3 and older; newer ones are built for Android 17.
 - **Autostart.** Off by default: without permission a submitted request will not continue after a phone reboot.
 - **Battery saver.** The firmware may stop background work — then waiting and sending the request never finish.
+- **Local network.** Starting with Android 17, a proxy with a home address (`192.168.…`, `10.…`) works only with the local network permission. The app asks for it only when such a proxy is set.
 - **Notifications.** On Android 13 and newer the permission is asked separately; without it the progress is invisible.
 - **OTG.** On MIUI the OTG switch turns itself off after about 10 minutes — without it the target phone is not detected.
 - **USB access.** When the target phone is connected, the system asks for permission to access the USB device.

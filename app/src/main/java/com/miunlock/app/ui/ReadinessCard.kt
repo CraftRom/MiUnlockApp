@@ -269,6 +269,11 @@ private fun networkDetail(facts: ReadinessFacts): String = listOfNotNull(
         .takeIf { facts.network.vpn },
     tr("Поверніть приватний DNS у режим «Автоматично».", "Set Private DNS back to “Automatic”.", "请将私人 DNS 改回“自动”。")
         .takeIf { facts.network.privateDns },
+    tr(
+        "Проксі стоїть у локальній мережі: дозвольте доступ до неї в налаштуваннях заявки.",
+        "The proxy is on the local network: allow access to it in the application settings.",
+        "代理位于本地网络：请在申请设置中允许访问本地网络。",
+    ).takeIf { facts.network.proxyBlocked },
     tr("Вимкніть проксі, якщо без нього Xiaomi доступна.", "Turn off the proxy if Xiaomi is reachable without it.", "如可直连小米，请关闭代理。")
         .takeIf { facts.network.proxy },
 ).joinToString("\n").ifEmpty { tr("Інтернет є, VPN, проксі й власного DNS немає", "Online, no VPN, proxy or custom DNS", "已联网，未使用 VPN、代理或自定义 DNS") }

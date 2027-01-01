@@ -14,7 +14,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,7 +56,7 @@ internal fun LoginScreen(
         onBack = onClose,
         bottomActions = {
             if (showQr && !codeSent) {
-                OutlinedButton(onQr, Modifier.weight(1f).heightIn(min = 48.dp), enabled = !working) {
+                SecondaryButton(onQr, Modifier.weight(1f).heightIn(min = 48.dp), enabled = !working) {
                     Text(tr("QR-код", "QR code", "扫码"))
                 }
             }
@@ -96,7 +95,7 @@ internal fun LoginScreen(
                 }
                 // Xiaomi відмовила через часті спроби: повторити можна, не вводячи пароль знову.
                 if (canResend) {
-                    OutlinedButton(onResend, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !working) {
+                    SecondaryButton(onResend, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !working) {
                         Text(tr("Отримати код знову", "Send code again", "重新获取验证码"))
                     }
                 }

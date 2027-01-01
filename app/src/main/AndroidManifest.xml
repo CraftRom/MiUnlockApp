@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Android 17: без нього проксі в домашній мережі недоступний. Просимо, лише коли такий проксі вказано. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Точний будильник опівночі — суть застосунку. До Android 12L дозвіл дає система або людина,
          з Android 13 — USE_EXACT_ALARM, який не відкликається. -->
@@ -35,8 +38,10 @@
         android:theme="@style/Theme.MiUnlock"
         android:usesCleartextTraffic="false">
 
+        <!-- Поворот, складання телефона чи зміна теми не обривають входу: Compose перемальовує вікно сам. -->
         <activity
             android:name=".auth.MiLoginActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:exported="false"
             android:theme="@style/Theme.MiUnlock" />
 
@@ -50,10 +55,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Не dataSync: з Android 15 йому дають шість годин на добу й не дають стартувати після
+             перезавантаження, а квоти чекають добами. -->
         <service
             android:name=".service.UnlockService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Waits for a user-scheduled moment (midnight in Beijing) and submits the user's own request with sub-second precision" />
+        </service>
 
         <service
             android:name=".service.QrLoginService"
