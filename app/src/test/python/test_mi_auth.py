@@ -1,4 +1,5 @@
 """Запуск: pip install -r app/requirements.txt && python -m unittest discover app/src/test/python"""
+import json
 import pathlib
 import sys
 import time
@@ -64,6 +65,19 @@ class CookieGuardTest(unittest.TestCase):
     def test_plain_http_is_upgraded(self):
         sent = run({}, lambda: self.client().get("http://account.xiaomi.com/a?x=1"))
         self.assertEqual([("https://account.xiaomi.com/a?x=1", "passToken=secret")], sent)
+
+
+class RefreshTest(unittest.TestCase):
+    saved = '{"deviceId": "d", "passToken": "p", "userId": "1"}'
+
+    def refresh(self, answer):
+        with mock.patch.object(mi_auth, "_service_login", return_value=(answer, None, "", [])):
+            return json.loads(mi_auth.refresh("18n_bbs_global", self.saved))
+
+    def test_only_a_rejected_pass_token_asks_to_sign_in_again(self):
+        self.assertEqual((False, True), tuple(map(self.refresh({"code": 70016}).get, ("ok", "refused"))))
+        self.assertFalse(self.refresh({"code": 500})["refused"])
+        self.assertFalse(self.refresh(None)["refused"])
 
 
 class TokenExpiryTest(unittest.TestCase):

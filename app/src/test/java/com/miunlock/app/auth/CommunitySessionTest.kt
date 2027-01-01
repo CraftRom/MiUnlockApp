@@ -6,6 +6,10 @@ import com.miunlock.app.MiUnlockApp
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.ProxySettings
 import java.time.Duration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,10 +30,14 @@ class CommunitySessionTest {
     private val soon = now + Duration.ofHours(1).toMillis()
     private var fresh: RenewedToken? = RenewedToken("new", now + Duration.ofDays(30).toMillis())
     private var accepts = true
+    private var refused = false
     private var refreshes = 0
     private val source = object : SessionSource {
         override suspend fun refresh(cookies: Map<String, String>, proxy: ProxySettings): RenewedToken? {
             refreshes++
+            // Як справжня мережа: решта прохань встигає стати в чергу.
+            delay(200)
+            if (refused) throw SessionRefusedException()
             return fresh
         }
         override suspend fun region(cookies: Map<String, String>, proxy: ProxySettings) = "UA"
@@ -64,6 +72,42 @@ class CommunitySessionTest {
         fresh = null
         assertFalse(session.renewIfAging(soon))
         assertEquals("old", token())
+    }
+
+    @Test
+    fun `сесію, строк якої минув, відновлено одразу й без пароля`() = runBlocking {
+        assertFalse("ще чинна", session.renewIfExpired())
+        store.saveLoginCookies("old", mapOf("passToken" to "p"), expiresAtMs = now - 1)
+        assertTrue(session.renewIfExpired())
+        assertEquals("new", token())
+        assertEquals("new", session.renewedToken)
+        assertFalse(store.current().session.isExpired(now))
+        assertFalse(session.renewIfExpired())
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun `відмову Xiaomi запам’ятовуємо до нового входу, а збій мережі — ні`() = runBlocking {
+        store.saveLoginCookies("old", mapOf("passToken" to "p"), expiresAtMs = now - 1)
+        fresh = null
+        assertFalse(session.renewIfExpired())
+        assertTrue("мережа ще з’явиться", store.current().session.canRenew)
+        refused = true
+        assertFalse(session.renewIfExpired())
+        assertFalse(store.current().session.canRenew)
+        assertFalse(session.renewIfExpired())
+        assertEquals("відмову вдруге не перепитуємо", 2, refreshes)
+        assertEquals("old", token())
+        store.saveLoginCookies("old", mapOf("passToken" to "q"), expiresAtMs = soon)
+        assertTrue(store.current().session.canRenew)
+    }
+
+    @Test
+    fun `одночасні прохання продовжують сесію один раз`() = runBlocking {
+        val results = List(4) { async(Dispatchers.Default) { session.renew() } }.awaitAll()
+        assertEquals(List(4) { true }, results)
+        assertEquals("new", token())
+        assertEquals(1, refreshes)
     }
 
     @Test

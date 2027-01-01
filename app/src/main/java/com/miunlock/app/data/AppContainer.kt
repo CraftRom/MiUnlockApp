@@ -6,6 +6,7 @@ import com.miunlock.app.domain.AccountCheck
 import com.miunlock.app.domain.LinkTiming
 import com.miunlock.app.domain.Transport
 import com.miunlock.app.service.UnlockService
+import com.miunlock.app.unlock.AccountStatusChecker
 import com.miunlock.app.unlock.SessionRefresher
 import com.miunlock.app.unlock.UnlockStore
 import com.miunlock.app.update.Updater
@@ -22,9 +23,16 @@ class AppContainer(context: Context) {
     var timeSync = TimeSync()
         internal set
     val serverClock get() = ServerClock(api)
-    val communitySession = CommunitySession(context, settingsStore) { credentials, proxy ->
-        api.checkState(credentials, proxy).code in KNOWN_STATES
+    var communitySession = CommunitySession(context, settingsStore) { credentials, proxy ->
+        val state = api.checkState(credentials, proxy)
+        val known = state.code in KNOWN_STATES
+        // «Увійдіть знову» вже неправда: сервер прийняв новий токен і назвав стан акаунта.
+        if (known && account.value?.verdict == AccountCheck.Verdict.NEEDS_LOGIN) {
+            account.value = AccountStatusChecker.fromState(state).toCheck()
+        }
+        known
     }
+        internal set
 
     /** Остання відповідь про акаунт і останній замір затримки: їх оновлюють і служба, і кнопка «Перевірити». */
     val account = MutableStateFlow<AccountCheck?>(null)

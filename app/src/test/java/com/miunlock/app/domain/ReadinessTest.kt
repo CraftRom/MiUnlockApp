@@ -67,7 +67,10 @@ class ReadinessTest {
 
     @Test
     fun `сесія, що скінчилася, — перешкода`() {
-        assertEquals(ReadyLevel.PROBLEM, good.copy(session = SessionInfo(nowMs, nowMs - 1, true)).level(ReadyItem.SESSION))
+        assertEquals("відновиться сама", ReadyLevel.WARNING, good.copy(session = SessionInfo(nowMs, nowMs - 1, renewable = true)).level(ReadyItem.SESSION))
+        assertEquals(ReadyLevel.PROBLEM, good.copy(session = SessionInfo(nowMs, nowMs - 1, renewable = true, refused = true)).level(ReadyItem.SESSION))
+        assertEquals(ReadyLevel.PROBLEM, good.copy(session = SessionInfo(nowMs, nowMs - 1)).level(ReadyItem.SESSION))
+        assertEquals(ReadyLevel.WARNING, good.copy(session = SessionInfo(nowMs, renewable = true, refused = true)).level(ReadyItem.SESSION))
         assertEquals(ReadyLevel.PROBLEM, good.copy(account = AccountCheck(AccountCheck.Verdict.NEEDS_LOGIN, nowMs)).level(ReadyItem.SESSION))
         assertEquals(ReadyLevel.WARNING, good.copy(session = SessionInfo()).level(ReadyItem.SESSION))
     }

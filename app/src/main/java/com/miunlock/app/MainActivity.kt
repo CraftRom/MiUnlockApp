@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         (application as MiUnlockApp).clearNeedsOpening()
         vm.resumeInterrupted()
+        vm.renewSession()
         updater.checkIfDue()
         updater.setVisible(true)
     }

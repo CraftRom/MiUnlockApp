@@ -8,7 +8,11 @@ data class SessionInfo(
     val expiresAtMs: Long? = null,
     /** Є дані входу, за якими сесію можна продовжити без пароля. */
     val renewable: Boolean = false,
+    /** Xiaomi вже відмовилася продовжити її без пароля. */
+    val refused: Boolean = false,
 ) {
+    val canRenew: Boolean get() = renewable && !refused
+
     fun isExpired(nowMs: Long) = expiresAtMs != null && expiresAtMs <= nowMs
 
     /** Чи продовжувати сесію зараз, щоб вона точно дожила до [neededUntilMs]. */
@@ -88,8 +92,9 @@ data class ReadinessFacts(
     }
 
     private fun sessionLevel(now: Instant) = when {
-        account?.verdict == AccountCheck.Verdict.NEEDS_LOGIN || session.isExpired(now.toEpochMilli()) -> ReadyLevel.PROBLEM
-        !session.renewable -> ReadyLevel.WARNING
+        account?.verdict == AccountCheck.Verdict.NEEDS_LOGIN -> ReadyLevel.PROBLEM
+        session.isExpired(now.toEpochMilli()) -> if (session.canRenew) ReadyLevel.WARNING else ReadyLevel.PROBLEM
+        !session.canRenew -> ReadyLevel.WARNING
         else -> ReadyLevel.OK
     }
 
