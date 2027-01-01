@@ -161,6 +161,7 @@ class PythonMiAuth(context: Context) {
         val expiresAtMs: Long? = null,
     )
 
+    /** @throws SessionRefusedException Xiaomi вимагає новий вхід; null — не вдалося з іншої причини. */
     suspend fun refresh(sid: String, cookies: Map<String, String>): RefreshedSession? = withContext(Dispatchers.IO) {
         val payload = JSONObject(cookies as Map<*, *>).toString()
         val result = runCatching { call("refresh", sid, payload) }.getOrElse { error ->
@@ -178,6 +179,7 @@ class PythonMiAuth(context: Context) {
             }
             DebugLog.warn(LogTag.AUTH, "сесію не оновлено: ${result.optString("error")}")
             detail.forEach { DebugLog.add(LogLevel.TRACE, LogTag.AUTH, it) }
+            if (result.optBoolean("refused")) throw SessionRefusedException()
             return@withContext null
         }
         val fresh = result.optJSONObject("cookies")?.let { obj ->

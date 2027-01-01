@@ -5,11 +5,15 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import com.miunlock.app.MiUnlockApp
+import com.miunlock.app.auth.CommunitySession
+import com.miunlock.app.auth.RenewedToken
+import com.miunlock.app.auth.SessionSource
 import com.miunlock.app.data.ClockAnchor
 import com.miunlock.app.data.TimeSync
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.domain.AccountCheck
 import com.miunlock.app.domain.Credentials
+import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.SubmitTiming
 import java.time.Duration
@@ -23,6 +27,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -325,6 +330,21 @@ class SubmissionCycleTest {
         startBefore(12)
         assertTrue("${phase.phase} ${phase.message}", await(25) { arrivals.isNotEmpty() })
         assertTrue("прийшла через ${arrivals[0]} мс", arrivals[0] in 200..450)
+    }
+
+    @Test
+    fun `сесія, яку застосунок відновив сам, блокування не скасовує`() {
+        val end = midnight.plus(Duration.ofDays(10))
+        state = """{"is_pass":4,"button_state":2,"deadline":${end.epochSecond}}"""
+        runBlocking { store.saveLoginCookies("token", mapOf("passToken" to "p"), expiresAtMs = 1_000) }
+        app.container.communitySession = CommunitySession(app, store, object : SessionSource {
+            override suspend fun refresh(cookies: Map<String, String>, proxy: ProxySettings) = RenewedToken("renewed", null)
+            override suspend fun region(cookies: Map<String, String>, proxy: ProxySettings) = "UA"
+        }) { _, _ -> true }
+        startBefore(4 * 3_600)
+        assertTrue("сесію не відновлено", await(15) { runBlocking { store.current() }.credentials.serviceToken == "renewed" })
+        assertFalse("блокування забуто", await(2) { phase.target != end })
+        assertEquals(0, arrivals.size)
     }
 
     @Test

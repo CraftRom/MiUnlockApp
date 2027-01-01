@@ -53,6 +53,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Строк сесії минув, але пароль для нової не потрібен: відновлюємо, щойно застосунок відкрили. */
+    fun renewSession() {
+        viewModelScope.launch {
+            if (app.container.communitySession.renewIfExpired()) refreshAuthDump()
+        }
+    }
+
     /** Обновляет блок сессии в журнале: по нему видно, полна ли сессия и тот ли это аккаунт. */
     suspend fun refreshAuthDump() {
         val settings = app.container.settingsStore.current()

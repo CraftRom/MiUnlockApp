@@ -228,8 +228,18 @@ private fun sessionDetail(facts: ReadinessFacts, now: Instant): String {
     val session = facts.session
     val expires = session.expiresAtMs
     return when {
-        facts.account?.verdict == AccountCheck.Verdict.NEEDS_LOGIN || session.isExpired(now.toEpochMilli()) ->
+        facts.account?.verdict == AccountCheck.Verdict.NEEDS_LOGIN || (session.isExpired(now.toEpochMilli()) && !session.canRenew) ->
             tr("Скінчилася. Увійдіть знову.", "Expired. Sign in again.", "已过期，请重新登录。")
+        session.isExpired(now.toEpochMilli()) -> tr(
+            "Строк минув. Застосунок відновить її сам, без пароля: зараз або за годину до подачі.",
+            "Expired. The app renews it by itself, without a password: now or an hour before sending.",
+            "已过期。应用会自动免密续期：现在或提交前一小时。",
+        )
+        session.refused -> tr(
+            "Xiaomi не продовжує її без пароля. Увійдіть знову до подачі.",
+            "Xiaomi does not renew it without a password. Sign in again before sending.",
+            "小米拒绝免密续期，请在提交前重新登录。",
+        )
         !session.renewable -> tr(
             "Дані введено вручну: продовжити сесію без входу не вийде.",
             "Entered manually: the session cannot be renewed without signing in.",

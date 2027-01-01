@@ -516,7 +516,8 @@ def refresh(sid, cookies_json):
     answer, client, key_source, attempts = _service_login(saved, sid)
     answer = answer or {}
     if client is None:
-        return _reply({"ok": False, "attempts": attempts, "error": _message(
+        # 70016 — Xiaomi не впізнала passToken: повтори не допоможуть, потрібен новий вхід.
+        return _reply({"ok": False, "refused": answer.get("code") == 70016, "attempts": attempts, "error": _message(
             f"Сесія не оновлюється (код {answer.get('code')})",
             f"Session cannot be refreshed (code {answer.get('code')})",
             f"无法刷新会话（代码 {answer.get('code')}）",

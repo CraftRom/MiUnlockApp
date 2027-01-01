@@ -2,6 +2,7 @@ package com.miunlock.app.unlock
 
 import android.content.Context
 import com.miunlock.app.auth.PythonMiAuth
+import com.miunlock.app.auth.SessionRefusedException
 import com.miunlock.app.data.DebugLog
 import com.miunlock.app.data.LogLevel
 import com.miunlock.app.data.LogTag
@@ -31,7 +32,11 @@ class SessionRefresher(context: Context, private val store: UnlockStore) {
         }
         // После перезапуска процесса Python-модуль о прокси ещё не знает.
         auth.setProxy(store.proxy())
-        val fresh = auth.refresh(session.sid, session.cookies) ?: return session
+        val fresh = try {
+            auth.refresh(session.sid, session.cookies)
+        } catch (_: SessionRefusedException) {
+            null
+        } ?: return session
         val updated = mergeRefreshed(
             session = session,
             cookies = fresh.cookies,

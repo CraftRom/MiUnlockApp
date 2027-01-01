@@ -70,6 +70,7 @@ class SettingsStore(private val context: Context) {
         val loginToken = stringPreferencesKey("login_token")
         val loginAt = longPreferencesKey("login_token_at")
         val loginExpires = longPreferencesKey("login_token_expires")
+        val loginRefused = booleanPreferencesKey("login_refused")
         val accountRegion = stringPreferencesKey("account_region")
         val autoUpdateCheck = booleanPreferencesKey("auto_update_check")
         val updateCheckedAt = longPreferencesKey("update_checked_at")
@@ -119,7 +120,9 @@ class SettingsStore(private val context: Context) {
                 LastAnswer(it, p[Keys.answerText].orEmpty(), p[Keys.answerUnexplained] ?: false)
             },
             accountRegion = p[Keys.accountRegion].orEmpty().takeIf { ownLogin }.orEmpty(),
-            session = if (ownLogin) SessionInfo(p[Keys.loginAt], p[Keys.loginExpires], renewable = true) else SessionInfo(),
+            session = if (ownLogin) SessionInfo(
+                p[Keys.loginAt], p[Keys.loginExpires], renewable = true, refused = p[Keys.loginRefused] ?: false,
+            ) else SessionInfo(),
             vibration = p[Keys.vibration] ?: true,
             statusNotifications = p[Keys.statusNotifications] ?: true,
             language = supportedLanguage(p[Keys.language]),
@@ -230,7 +233,13 @@ class SettingsStore(private val context: Context) {
 
     private fun MutablePreferences.stampToken(expiresAtMs: Long?) {
         this[Keys.loginAt] = System.currentTimeMillis()
+        remove(Keys.loginRefused)
         if (expiresAtMs == null) remove(Keys.loginExpires) else this[Keys.loginExpires] = expiresAtMs
+    }
+
+    /** Xiaomi не продовжує сесію [token] без пароля; новий вхід це скасовує. */
+    suspend fun setLoginRefused(token: String) {
+        context.dataStore.edit { if (it[Keys.loginToken] == token) it[Keys.loginRefused] = true }
     }
 
     /** Регіон іншого акаунта не записуємо: [token] міг змінитися, поки його питали. */

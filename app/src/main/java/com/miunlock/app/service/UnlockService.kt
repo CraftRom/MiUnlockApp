@@ -403,7 +403,12 @@ class UnlockService : Service() {
 
         // Після нового входу попередження «увійдіть знову» вже неправдиве.
         val signIns = scope.launch {
-            container.settingsStore.settings.map { it.credentials.serviceToken }.distinctUntilChanged().drop(1).collect {
+            container.settingsStore.settings.map { it.credentials.serviceToken }.distinctUntilChanged().drop(1).collect { token ->
+                if (token == container.communitySession.renewedToken) {
+                    // Сесію продовжив сам застосунок: акаунт той самий, і його блокування діє далі.
+                    if (_snapshot.value.message == SESSION_ENDED_MESSAGE) publish(RunPhase.WAITING, WAITING_MESSAGE, plannedFor)
+                    return@collect
+                }
                 // Відмова могла стосуватися іншого акаунта; новий перевіримо перед подачею.
                 refusal = null
                 plannedFor = waitingFor
@@ -451,10 +456,15 @@ class UnlockService : Service() {
      * мережевий виклик не переривається, а північ не чекатиме.
      */
     private suspend fun keepSessionAlive(midnight: Instant) {
-        if (refusal?.isRefusedAt(midnight) == true) return
+        // Під час блокування подачі немає, тож завчасно не продовжуємо — лише відновлюємо ту, строк якої минув.
+        val blocked = refusal?.isRefusedAt(midnight) == true
         val renewal = scope.async {
-            container.communitySession.renewIfAging(midnight.toEpochMilli())
-            container.communitySession.learnRegion()
+            if (blocked) {
+                container.communitySession.renewIfExpired()
+            } else {
+                container.communitySession.renewIfAging(midnight.toEpochMilli())
+                container.communitySession.learnRegion()
+            }
         }
         withTimeoutOrNull(RENEW_TIMEOUT_MS) { runCatching { renewal.await() } }
         renewal.cancel()
@@ -499,7 +509,7 @@ class UnlockService : Service() {
         DebugLog.add("Умови подачі: $conditions, $power, сесія ${if (status.needsLogin) "скінчилася" else "без зауважень"}")
         return when {
             status.isRefusedAt(midnight) -> "Наступну квоту пропускаю. ${status.message}"
-            status.needsLogin -> "Сесія Xiaomi закінчилася. Увійдіть знову до надсилання, інакше заявку не розглянуть."
+            status.needsLogin -> SESSION_ENDED_MESSAGE
             conditions.offline -> OFFLINE_MESSAGE
             conditions.captive -> "Мережа Wi-Fi просить увійти на своїй сторінці. Зробіть це або ввімкніть іншу мережу до надсилання."
             conditions.proxyBlocked ->
@@ -590,6 +600,9 @@ class UnlockService : Service() {
         if (leftMs > RECHECK_SECONDS * 1_000) measureLink(clock)
         if (leftMs > WakeGuard.PREFLIGHT_MS) {
             container.updater.checkIfDue { (application as MiUnlockApp).notifyUpdate(it.tag, language) }
+            // Телефон ще не спить, а до подачі досить часу, щоб людина встигла ввійти, якщо Xiaomi відмовить.
+            val renewal = scope.async { container.communitySession.renewIfExpired() }
+            withTimeoutOrNull(RENEW_TIMEOUT_MS) { runCatching { renewal.await() } }
         }
         // Заявку щойно розглянуто: дозвіл інколи з’являється згодом, хоч відповідь була «ліміт».
         if (previous != null && known?.isRefused != true && leftMs > WakeGuard.PREFLIGHT_MS + LATE_CHECKS.last().toMillis()) {
@@ -1174,6 +1187,7 @@ class UnlockService : Service() {
         private const val BLOCK_END_MARGIN_MS = 200
         private const val OFFLINE_MESSAGE = "Немає інтернету. Увімкніть мережу до надсилання."
         private const val WAITING_MESSAGE = "Чекаю на вікно подання"
+        private const val SESSION_ENDED_MESSAGE = "Сесія Xiaomi закінчилася. Увійдіть знову до надсилання, інакше заявку не розглянуть."
         internal const val NOT_ALLOWED_MESSAGE = "Android не дозволив роботу у фоні. Відкрийте застосунок і запустіть ще раз."
         private const val WARM_SECONDS = 9L
 
