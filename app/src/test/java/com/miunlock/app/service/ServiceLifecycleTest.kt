@@ -2,13 +2,16 @@ package com.miunlock.app.service
 
 import android.app.AlarmManager
 import android.app.Service
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.miunlock.app.MiUnlockApp
 import com.miunlock.app.domain.Credentials
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -20,7 +23,7 @@ import org.robolectric.annotation.Config
 
 /** Хто зупинив службу — людина чи система — вирішує, чи лишається подача запланованою. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34, 37])
 class ServiceLifecycleTest {
     private val app = ApplicationProvider.getApplicationContext<MiUnlockApp>()
     private val store = app.container.settingsStore
@@ -59,6 +62,43 @@ class ServiceLifecycleTest {
         assertTrue("не заплановано", eventually(true))
         service.get().onStartCommand(intent(UnlockService.ACTION_STOP), 0, 2)
         assertTrue("план лишився", eventually(false))
+    }
+
+    @Test
+    fun `відмова Android у передньому плані не обриває застосунку, а план лишається`() {
+        runBlocking { store.markRunning(true) }
+        val service = Robolectric.buildService(UnlockService::class.java).create()
+        // Так система відповідає, коли сама перезапустила службу з фону.
+        shadowOf(service.get()).setThrowInStartForeground(IllegalStateException("startForeground() not allowed"))
+        try {
+            assertEquals(Service.START_NOT_STICKY, service.get().onStartCommand(null, 0, 7))
+            assertTrue(shadowOf(service.get()).isStoppedBySelf)
+            assertFalse(UnlockService.isScheduling)
+            assertTrue("план загубився", runBlocking { store.isArmed() })
+            assertTrue("повернути службу нікому", shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.isNotEmpty())
+        } finally {
+            service.destroy()
+            WakeGuard.cancel(app)
+        }
+    }
+
+    @Test
+    fun `службу зняли ще під час першої перевірки — вона повернеться`() {
+        val service = Robolectric.buildService(UnlockService::class.java, intent(UnlockService.ACTION_START)).create()
+        service.startCommand(0, 1)
+        assertTrue(UnlockService.isScheduling)
+        WakeGuard.cancel(app)
+        service.destroy()
+        assertFalse(UnlockService.isScheduling)
+        assertTrue(shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.isNotEmpty())
+        WakeGuard.cancel(app)
+    }
+
+    /** Таким службам Android не обмежує часу й дозволяє старт після перезавантаження. */
+    @Test
+    fun `служба подачі не має добового ліміту роботи`() {
+        val info = app.packageManager.getServiceInfo(ComponentName(app, UnlockService::class.java), 0)
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE, info.foregroundServiceType)
     }
 
     @Test

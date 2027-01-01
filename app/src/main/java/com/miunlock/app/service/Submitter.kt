@@ -39,6 +39,7 @@ internal class Submitter(
         backupAfterMs: Int,
         leftNanos: () -> Long,
     ): ApplyResult = coroutineScope {
+        checkQuota()
         val primary = api.prepareApply(credentials, proxy, quota = quota)
         val spare = api.prepareApply(credentials, proxy, XiaomiApi.BACKUP_LANE, quota)
         delay((leftNanos() / 1_000_000 - FINAL_SPIN_MS).coerceAtLeast(0))
@@ -113,7 +114,7 @@ internal class Submitter(
         var pause = FIRST_PAUSE_MS
         var index = 0
         while (true) {
-            if (quota.isSpent) error("сервер уже отримав граничну кількість заявок за ніч")
+            checkQuota()
             delay(pause)
             // З’єднання чергуються: одне з них може бути мертвим.
             val call = calls[index++ % calls.size].clone().also(running::set)
@@ -125,6 +126,8 @@ internal class Submitter(
             pause = (pause * 2).coerceAtMost(MAX_PAUSE_MS)
         }
     }
+
+    private fun checkQuota() = check(!quota.isSpent) { "сервер уже отримав граничну кількість заявок за ніч" }
 
     private companion object {
         const val FINAL_SPIN_MS = 40L

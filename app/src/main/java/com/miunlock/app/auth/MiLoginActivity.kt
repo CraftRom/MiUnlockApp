@@ -87,7 +87,7 @@ class MiLoginActivity : ComponentActivity() {
                             onPasswordChange = { password = it },
                             onCodeChange = { verificationCode = it },
                             onLogin = ::login,
-                            onResend = { retryMethod?.let { method -> lifecycleScope.launch { sendCode(method) } } },
+                            onResend = { retryMethod?.let(::resendCode) },
                             onQr = ::startQrLogin,
                             onClose = ::finish,
                         )
@@ -167,6 +167,21 @@ class MiLoginActivity : ComponentActivity() {
         }
     }
 
+    private fun resendCode(method: String) {
+        lifecycleScope.launch {
+            try {
+                working = true
+                configureAuthProxy()
+                sendCode(method)
+            } catch (e: Exception) {
+                DebugLog.error(LogTag.AUTH, "повторний код ${currentSid()}: ${e.message ?: e::class.simpleName}")
+                status = friendlyError(t("Код не надіслано", "Code was not sent", "验证码未发送"), e)
+            } finally {
+                working = false
+            }
+        }
+    }
+
     private suspend fun sendCode(method: String) {
         selectedMethod = method
         status = t("Запитую код Xiaomi...", "Requesting Xiaomi code...", "正在请求小米验证码...")
@@ -233,6 +248,8 @@ class MiLoginActivity : ComponentActivity() {
             try {
                 working = true
                 status = t("Підтверджую код Xiaomi...", "Verifying Xiaomi code...", "正在核验小米验证码...")
+                // Вікно могли перестворити, поки людина чекала на код.
+                configureAuthProxy()
                 val result = auth.verifyCode(method, verificationCode, currentSid())
                 if (result.needsVerification) {
                     verificationMethods = result.verificationMethods
@@ -405,19 +422,24 @@ class MiLoginActivity : ComponentActivity() {
                     } catch (e: Exception) {
                         if (!qrMode) return@launch
                         DebugLog.add("QR long-poll помилка: ${e.message ?: e::class.simpleName ?: "помилка"}")
-                        qrStatus = friendlyError(t("Помилка QR", "QR error", "二维码登录错误"), e)
-                        qrMode = false
+                        showQrError(e)
                         return@launch
                     }
                 }
             } catch (e: Exception) {
-                qrMode = false
-                qrStatus = friendlyError(t("Помилка QR", "QR error", "二维码登录错误"), e)
+                DebugLog.error(LogTag.AUTH, "QR: ${e.message ?: e::class.simpleName}")
+                showQrError(e)
             } finally {
                 working = false
                 if (!qrMode) QrLoginService.stop(this@MiLoginActivity)
             }
         }
+    }
+
+    /** Екран QR закривається, тож причину має показати звичайний екран входу. */
+    private fun showQrError(error: Exception) {
+        qrMode = false
+        status = friendlyError(t("Помилка QR", "QR error", "二维码登录错误"), error)
     }
 
     private fun cancelQr() {

@@ -76,6 +76,9 @@ class MiUnlockApp : Application() {
         )
     }
 
+    /** Застосунок відкрито: прохання виконано. */
+    fun clearNeedsOpening() = getSystemService(NotificationManager::class.java).cancel(NEEDS_OPENING_ID)
+
     fun notifyUpdate(version: String, language: String) = notifyToOpen(
         UPDATE_ID,
         pickLang(language, "Доступна версія $version", "Version $version is available", "新版本 $version 可用"),

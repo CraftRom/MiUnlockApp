@@ -34,6 +34,10 @@ class WakeReceiver : BroadcastReceiver() {
                 }
                 DebugLog.add("Пробудження служби: ${action.substringAfterLast('.')}")
                 start(app, interrupted = action !in BOOT_ACTIONS && action != Intent.ACTION_MY_PACKAGE_REPLACED)
+            } catch (e: Exception) {
+                // Сховище не прочитано: чи є план, не знаємо, а мовчки його втратити не можна.
+                DebugLog.error(LogTag.APP, "пробудження не вдалося: ${e::class.simpleName} ${e.message.orEmpty()}")
+                (context.applicationContext as MiUnlockApp).notifyNeedsOpening()
             } finally {
                 pending.finish()
             }

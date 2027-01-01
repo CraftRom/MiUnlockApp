@@ -1,6 +1,7 @@
 package com.miunlock.app.auth
 
 import android.content.Context
+import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.miunlock.app.data.DebugLog
@@ -8,6 +9,8 @@ import com.miunlock.app.data.LogLevel
 import com.miunlock.app.data.LogTag
 import com.miunlock.app.domain.ProxySettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials as OkHttpCredentials
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -62,10 +65,20 @@ data class QrPollResult(
     val expired: Boolean,
 )
 
+/**
+ * Вхід Xiaomi. Сесія та проксі в модулі Python спільні для всіх, а користуються ними і екрани, і служба:
+ * тому виклики йдуть по одному, і кожен — через проксі свого власника.
+ */
 class PythonMiAuth(context: Context) {
-    private val module = run {
-        if (!Python.isStarted()) Python.start(AndroidPlatform(context.applicationContext))
-        Python.getInstance().getModule("mi_auth")
+    private val app = context.applicationContext
+
+    @Volatile
+    private var proxy = ProxySettings()
+
+    private companion object {
+        val turn = Mutex()
+        var module: PyObject? = null
+        var applied: ProxySettings? = null
     }
 
     /**
@@ -84,15 +97,9 @@ class PythonMiAuth(context: Context) {
         return callLogin("login", user, password, sid, if (safeAddress) "true" else "false")
     }
 
-    suspend fun setProxy(proxy: ProxySettings) {
-        val result = call(
-            "set_proxy",
-            if (proxy.isEnabled) proxy.host else "",
-            if (proxy.isEnabled) proxy.port.toString() else "",
-            if (proxy.isEnabled) proxy.username else "",
-            if (proxy.isEnabled) proxy.password else "",
-        )
-        requireOk(result)
+    /** Діє на всі наступні виклики цього об’єкта. */
+    fun setProxy(value: ProxySettings) {
+        proxy = value
     }
 
     suspend fun sendCode(method: String): JSONObject {
@@ -134,15 +141,6 @@ class PythonMiAuth(context: Context) {
 
     /** Страна аккаунта и его дата-центр — из официального ответа Xiaomi. */
     data class AccountZone(val region: String, val zone: String, val userId: String = "")
-
-    /** Подставляет cookies сохранённой сессии, чтобы уточнить зону без нового входа. */
-    suspend fun applySession(cookies: Map<String, String>) = withContext(Dispatchers.IO) {
-        if (cookies.isEmpty()) return@withContext
-        val payload = JSONObject(cookies as Map<*, *>).toString()
-        runCatching { call("apply_session", payload) }
-            .onFailure { DebugLog.warn(LogTag.AUTH, "cookies сесії не застосовано: ${it.message}") }
-        Unit
-    }
 
     /** @param cookies збережена сесія; без них — сесія щойно виконаного входу. */
     suspend fun accountZone(cookies: Map<String, String> = emptyMap()): AccountZone = withContext(Dispatchers.IO) {
@@ -381,7 +379,27 @@ class PythonMiAuth(context: Context) {
     }
 
     private suspend fun call(name: String, vararg args: String): JSONObject = withContext(Dispatchers.IO) {
-        JSONObject(module.callAttr(name, *args).toString())
+        turn.withLock {
+            // Перший запуск Python триває секунди: у головному потоці застосунок завмер би.
+            val python = module ?: start().also { module = it }
+            val route = proxy
+            if (route != applied) {
+                python.callAttr(
+                    "set_proxy",
+                    if (route.isEnabled) route.host else "",
+                    if (route.isEnabled) route.port.toString() else "",
+                    if (route.isEnabled) route.username else "",
+                    if (route.isEnabled) route.password else "",
+                )
+                applied = route
+            }
+            JSONObject(python.callAttr(name, *args).toString())
+        }
+    }
+
+    private fun start(): PyObject {
+        if (!Python.isStarted()) Python.start(AndroidPlatform(app))
+        return Python.getInstance().getModule("mi_auth")
     }
 
     private fun requireOk(result: JSONObject) {

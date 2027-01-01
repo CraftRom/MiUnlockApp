@@ -22,13 +22,13 @@ private class XiaomiSessionSource(context: Context) : SessionSource {
     private val auth by lazy { PythonMiAuth(context.applicationContext) }
 
     override suspend fun refresh(cookies: Map<String, String>, proxy: ProxySettings): RenewedToken? {
-        runCatching { auth.setProxy(proxy) }
+        auth.setProxy(proxy)
         return auth.refresh(CommunitySession.SID, cookies)?.takeIf { it.token.isNotBlank() }
             ?.let { RenewedToken(it.token, it.expiresAtMs) }
     }
 
     override suspend fun region(cookies: Map<String, String>, proxy: ProxySettings): String {
-        runCatching { auth.setProxy(proxy) }
+        auth.setProxy(proxy)
         return auth.accountZone(cookies).region
     }
 }
