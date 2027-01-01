@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -233,7 +232,7 @@ private fun harmful() = listOf(
 internal fun DeveloperOptionsButton() {
     if (!Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) return
     val context = LocalContext.current
-    OutlinedButton(onClick = { openDeveloperOptions(context) }, modifier = Modifier.fillMaxWidth()) {
+    SecondaryButton(onClick = { openDeveloperOptions(context) }, modifier = Modifier.fillMaxWidth()) {
         Text(tr("Відкрити «Для розробників»", "Open Developer options", "打开开发者选项"))
     }
     BodyText(

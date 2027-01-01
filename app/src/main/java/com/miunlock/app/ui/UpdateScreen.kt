@@ -17,7 +17,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -220,13 +219,13 @@ private fun NewVersionCard(
                             Text(tr("Завантажити й встановити", "Download and install", "下载并安装"))
                         }
                     }
-                    OutlinedButton(onClick = { onPage(release.page) }) { Text(tr("Відкрити на GitHub", "Open on GitHub", "在 GitHub 上打开")) }
+                    SecondaryButton(onClick = { onPage(release.page) }) { Text(tr("Відкрити на GitHub", "Open on GitHub", "在 GitHub 上打开")) }
                 }
             }
             UpdateStep.DOWNLOADING -> {
                 Text(tr("Завантаження: ", "Downloading: ", "正在下载：") + "${update.percent}%", style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(progress = { update.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                OutlinedButton(onClick = { dispatch(AppIntent.CancelUpdate) }) { Text(tr("Скасувати", "Cancel", "取消")) }
+                SecondaryButton(onClick = { dispatch(AppIntent.CancelUpdate) }) { Text(tr("Скасувати", "Cancel", "取消")) }
             }
             UpdateStep.INSTALLING -> {
                 Text(
@@ -242,7 +241,7 @@ private fun NewVersionCard(
                     Button(onClick = { dispatch(AppIntent.OpenInstaller) }) {
                         Text(tr("Відкрити вікно встановлення", "Open the installer", "打开安装窗口"))
                     }
-                    OutlinedButton(onClick = { dispatch(AppIntent.CancelUpdate) }) { Text(tr("Скасувати", "Cancel", "取消")) }
+                    SecondaryButton(onClick = { dispatch(AppIntent.CancelUpdate) }) { Text(tr("Скасувати", "Cancel", "取消")) }
                 }
             }
         }

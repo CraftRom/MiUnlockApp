@@ -10,6 +10,8 @@ data class NetworkConditions(
     val vpn: Boolean = false,
     val privateDns: Boolean = false,
     val proxy: Boolean = false,
+    /** Проксі стоїть у домашній мережі, а дозволу на неї Android 17 ще не має. */
+    val proxyBlocked: Boolean = false,
     /** null — система не назвала. */
     val transport: Transport? = null,
     /** Мережа чекає на вхід через свою сторінку: готель, кафе. */
@@ -20,6 +22,25 @@ data class NetworkConditions(
     /** Wi-Fi у перевантаженому діапазоні 2,4 ГГц. */
     val slowBand: Boolean = false,
 )
+
+/**
+ * Чи лежить адреса в локальній мережі: до таких Android 17 пускає лише з дозволом.
+ * Сам телефон (`127.0.0.1`) — не локальна мережа, дозвіл для нього не потрібен.
+ */
+fun isLocalHost(host: String): Boolean {
+    val name = host.trim().trim('[', ']').lowercase()
+    val octets = name.split('.').map { it.toIntOrNull() ?: -1 }
+    if (octets.size == 4 && octets.all { it in 0..255 }) {
+        val (first, second) = octets
+        return first == 10 || (first == 192 && second == 168) || (first == 172 && second in 16..31) ||
+            (first == 169 && second == 254) || (first == 100 && second in 64..127)
+    }
+    if (':' in name) return LOCAL_IPV6.containsMatchIn(name)
+    return name.isNotEmpty() && name != "localhost" && ('.' !in name || LOCAL_ZONES.any(name::endsWith))
+}
+
+private val LOCAL_IPV6 = Regex("^f(e[89ab]|[cd])")
+private val LOCAL_ZONES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal")
 
 /** Живлення: телефон, що розрядився або береже заряд, півночі не дочекається. */
 data class PowerState(val saver: Boolean = false, val percent: Int? = null, val charging: Boolean = false) {

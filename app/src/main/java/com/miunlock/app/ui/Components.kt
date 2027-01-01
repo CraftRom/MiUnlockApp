@@ -1,6 +1,11 @@
 package com.miunlock.app.ui
 
+import android.Manifest
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +42,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -65,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -78,8 +86,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.miunlock.app.data.localNetworkAllowed
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.ProxyType
+import com.miunlock.app.domain.isLocalHost
 import com.miunlock.app.ui.theme.AppIcons
 import com.miunlock.app.ui.theme.statusColors
 
@@ -408,6 +419,20 @@ fun PrimaryButton(
     }
 }
 
+/** Другорядна дія. Кольори задано явно: типові з Material 3 1.4 сірі, і кнопка здається вимкненою. */
+@Composable
+fun SecondaryButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary),
+        border = BorderStroke(1.dp, if (enabled) colors.outline else colors.onSurface.copy(alpha = .12f)),
+        content = content,
+    )
+}
+
 /**
  * Поля проксі. Текст тримається локально: якщо прив’язати поле до сховища, яке
  * відповідає із затримкою, під час швидкого введення губляться символи.
@@ -438,9 +463,36 @@ fun ProxyFields(
             tr("Пароль (необов’язково)", "Password (optional)", "密码（可选）"),
             proxy.password, KeyboardType.Password, ImeAction.Done,
         ) { edit(proxy.copy(password = it)) }
+        if (isLocalHost(proxy.host)) LocalNetworkAccess()
         action(proxy)
     }
 }
+
+/** З Android 17 проксі в домашній мережі недоступний, доки людина не дозволить до неї доступ. */
+@Composable
+private fun LocalNetworkAccess() {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    var allowed by remember { mutableStateOf(localNetworkAllowed(context)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = localNetworkAllowed(context)
+        onPauseOrDispose { }
+    }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowed = granted
+        // Після двох відмов система вікна вже не показує: лишається сторінка застосунку.
+        if (!granted && activity?.shouldShowRequestPermissionRationale(LOCAL_NETWORK) == false) openAppDetails(context)
+    }
+    if (!allowed) {
+        ActionRow(
+            tr("Доступ до локальної мережі", "Local network access", "本地网络访问权限"),
+            tr("Без нього цей проксі недоступний. Натисніть, щоб дозволити", "This proxy is unreachable without it. Tap to allow", "没有此权限将无法使用该代理，点击允许"),
+            done = false,
+        ) { request.launch(LOCAL_NETWORK) }
+    }
+}
+
+private const val LOCAL_NETWORK = Manifest.permission.ACCESS_LOCAL_NETWORK
 
 @Composable
 private fun ProxyField(
