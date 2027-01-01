@@ -14,6 +14,10 @@ data class NetworkConditions(
     val proxyBlocked: Boolean = false,
     /** null — система не назвала. */
     val transport: Transport? = null,
+    /** Людина сама обрала мобільний інтернет, хоч телефон у Wi-Fi. */
+    val mobileByChoice: Boolean = false,
+    /** Мобільний інтернет обрано, але він недоступний. */
+    val mobileMissing: Boolean = false,
     /** Мережа чекає на вхід через свою сторінку: готель, кафе. */
     val captive: Boolean = false,
     /** Android не підтвердив, що в цій мережі є інтернет. */
@@ -37,6 +41,12 @@ fun isLocalHost(host: String): Boolean {
     }
     if (':' in name) return LOCAL_IPV6.containsMatchIn(name)
     return name.isNotEmpty() && name != "localhost" && ('.' !in name || LOCAL_ZONES.any(name::endsWith))
+}
+
+/** Проксі на самому телефоні або в домашній мережі: через мобільний інтернет до нього не дістатися. */
+fun isNearbyHost(host: String): Boolean {
+    val name = host.trim().trim('[', ']').lowercase()
+    return isLocalHost(name) || name == "localhost" || name == "::1" || name.startsWith("127.")
 }
 
 private val LOCAL_IPV6 = Regex("^f(e[89ab]|[cd])")
@@ -117,7 +127,8 @@ fun linkTips(timing: LinkTiming?, network: NetworkConditions, links: Map<Transpo
         known?.takeIf { it.grade < timing.grade }?.let(LinkTip::Switch),
         LinkTip.WeakSignal.takeIf { network.weakSignal },
         LinkTip.SlowBand.takeIf { network.slowBand },
-        other?.takeIf { known == null }?.let(LinkTip::Compare),
+        // Через обрану мобільну мережу Wi-Fi не виміряти, хоч увімкни його, хоч ні.
+        other?.takeIf { known == null && !network.mobileByChoice }?.let(LinkTip::Compare),
     )
 }
 

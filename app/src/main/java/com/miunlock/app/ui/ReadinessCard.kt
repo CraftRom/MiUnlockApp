@@ -275,6 +275,11 @@ private fun networkDetail(facts: ReadinessFacts): String = listOfNotNull(
         "Android has not confirmed internet access on this network. Check it or switch to another one.",
         "系统未能确认该网络可访问互联网，请检查或切换网络。",
     ).takeIf { facts.network.unverified && !facts.network.captive },
+    tr(
+        "Мобільний інтернет вимкнено або немає SIM: заявка піде через Wi-Fi.",
+        "Mobile data is off or there is no SIM: the application will go over Wi-Fi.",
+        "移动数据已关闭或没有 SIM 卡：申请将通过 Wi-Fi 发送。",
+    ).takeIf { facts.network.mobileMissing },
     tr("Вимкніть VPN: через нього Xiaomi відповідає помилкою акаунта.", "Turn off the VPN: it makes Xiaomi answer with an account error.", "请关闭 VPN：否则小米可能返回账号错误。")
         .takeIf { facts.network.vpn },
     tr("Поверніть приватний DNS у режим «Автоматично».", "Set Private DNS back to “Automatic”.", "请将私人 DNS 改回“自动”。")
@@ -391,7 +396,16 @@ private fun tipText(tip: LinkTip): String = when (tip) {
     is LinkTip.Switch -> {
         val name = tip.better.transport?.let { networkName(it) }.orEmpty()
         val numbers = linkNumbers(tip.better)
-        tr("Краще перейти на $name: там $numbers.", "Better switch to $name: $numbers there.", "建议切换到$name：$numbers。")
+        val how = if (tip.better.transport == Transport.CELLULAR) {
+            tr(
+                " Wi-Fi можна не вимикати: увімкніть «Подавати через мобільний інтернет» у налаштуваннях заявки.",
+                " You can keep Wi-Fi on: turn on “Apply over mobile data” in the application settings.",
+                "无需关闭 Wi-Fi：在申请设置中开启“通过移动数据申请”。",
+            )
+        } else {
+            ""
+        }
+        tr("Краще перейти на $name: там $numbers.", "Better switch to $name: $numbers there.", "建议切换到$name：$numbers。") + how
     }
     LinkTip.WeakSignal -> tr("Слабкий сигнал Wi-Fi: піднесіть телефон до роутера.", "Weak Wi-Fi signal: move the phone closer to the router.", "Wi-Fi 信号弱：请靠近路由器。")
     LinkTip.SlowBand -> tr("Wi-Fi працює на 2,4 ГГц. Якщо роутер має мережу 5 ГГц, виберіть її.", "Wi-Fi is on 2.4 GHz. If the router has a 5 GHz network, choose it.", "当前为 2.4 GHz Wi-Fi，如路由器支持 5 GHz，请选择 5 GHz。")

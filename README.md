@@ -41,6 +41,7 @@ Application mode:
 - Sign in with a Xiaomi Account directly in the app; QR sign-in for the request mode, code sign-in for the unlock mode.
 - “Readiness to apply” card: account status and region, session, network (VPN, private DNS, proxy), delay, exact time, background work, power, firmware and SIM. Conditions the app cannot see are listed separately.
 - Connection quality before the night: delay, spread and lost requests, the type of network, a comparison of Wi-Fi with mobile data, and specific advice when the connection is unsteady.
+- “Apply over mobile data” setting: the application, its checks and measurements use mobile data even when the phone is on Wi-Fi. Mobile data is switched on only when it is needed, and the backup connection stays on Wi-Fi, which also takes over if mobile data does not respond.
 - The Xiaomi session is renewed without a password an hour before sending if it may not last until midnight. An expired one is renewed at once, when you open the app or the wait starts. The old token is replaced only by a verified new one.
 - Automatic request advance from the measured delay to Xiaomi. The delay is measured again 4, 3 and 2 minutes before midnight and fixed about half a minute before it: nothing is measured right before sending. The current value is shown on screen.
 - Wait for the right time and send the application automatically.

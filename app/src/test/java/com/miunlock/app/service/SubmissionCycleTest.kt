@@ -9,6 +9,8 @@ import com.miunlock.app.auth.CommunitySession
 import com.miunlock.app.auth.RenewedToken
 import com.miunlock.app.auth.SessionSource
 import com.miunlock.app.data.ClockAnchor
+import com.miunlock.app.data.FakeMobileLink
+import com.miunlock.app.data.FakeRoute
 import com.miunlock.app.data.TimeSync
 import com.miunlock.app.data.XiaomiApi
 import com.miunlock.app.domain.AccountCheck
@@ -16,6 +18,7 @@ import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.RunPhase
 import com.miunlock.app.domain.SubmitTiming
+import com.miunlock.app.domain.Transport
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
@@ -93,7 +96,7 @@ class SubmissionCycleTest {
             // Лічильник ночі переживає службу, а сховище тут спільне для всіх тестів.
             store.setSentAt(0, 0)
             store.setLastAnswer(null)
-            store.update { copy(credentials = Credentials("token", "device"), repeatDaily = true) }
+            store.update { copy(credentials = Credentials("token", "device"), repeatDaily = true, preferMobile = false) }
         }
     }
 
@@ -304,6 +307,48 @@ class SubmissionCycleTest {
         service.get().onStartCommand(Intent(app, UnlockService::class.java).setAction(UnlockService.ACTION_WAKE), 0, 2)
         assertTrue("${phase.phase} ${phase.message}", await(25) { phase.phase == RunPhase.SUCCESS })
         assertEquals(1, arrivals.size)
+    }
+
+    private fun applyOverMobile(route: FakeRoute?): FakeMobileLink {
+        runBlocking { store.update { copy(preferMobile = true) } }
+        val link = FakeMobileLink(app, route)
+        app.container.mobile = link
+        app.container.api = XiaomiApi(server.url("").toString().trimEnd('/')) { link.route }
+        return link
+    }
+
+    @Test
+    fun `заявка йде мобільною мережею, а на час сну її відпущено`() {
+        val mobile = FakeRoute()
+        val link = applyOverMobile(mobile)
+        startBefore(12)
+        assertTrue("${phase.phase} ${phase.message}", await(25) { arrivals.isNotEmpty() && waitingForNextDay() })
+        assertTrue("прийшла через ${arrivals[0]} мс", arrivals[0] in 10..150)
+        assertEquals(1, arrivals.size)
+        assertTrue(mobile.opened.get() > 0)
+        assertEquals(Transport.CELLULAR, app.container.timing.value?.transport)
+        assertTrue("мережа марно витрачає батарею", await(10) { !link.isOpen })
+    }
+
+    @Test
+    fun `мобільна мережа, що зникла перед північчю, заявки не зриває`() {
+        val mobile = FakeRoute()
+        applyOverMobile(mobile)
+        startBefore(25)
+        assertTrue(await(12) { phase.lastUpdated > startedAt && phase.phase == RunPhase.WAITING })
+        mobile.alive = false
+        app.container.api.dropConnections()
+        assertTrue("${phase.phase} ${phase.message}", await(35) { arrivals.isNotEmpty() && waitingForNextDay() })
+        assertTrue("прийшла через ${arrivals[0]} мс", arrivals[0] in 10..150)
+        assertEquals(1, arrivals.size)
+    }
+
+    @Test
+    fun `без мобільного інтернету заявка йде звичайною мережею`() {
+        applyOverMobile(null)
+        startBefore(20)
+        assertTrue("${phase.phase} ${phase.message}", await(35) { arrivals.isNotEmpty() && waitingForNextDay() })
+        assertTrue("прийшла через ${arrivals[0]} мс", arrivals[0] in 10..150)
     }
 
     @Test

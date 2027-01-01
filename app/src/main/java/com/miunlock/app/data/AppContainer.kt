@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.update
 class AppContainer(context: Context) {
     val settingsStore = SettingsStore(context)
     // Сервер і годинник підміняються в наскрізних тестах служби.
-    var api = XiaomiApi()
+    var mobile = MobileLink(context)
+        internal set
+    var api = XiaomiApi { mobile.route }
         internal set
     var timeSync = TimeSync()
         internal set

@@ -13,6 +13,16 @@ class LocalHostTest {
     }
 
     @Test
+    fun `проксі поруч вимикає мобільний інтернет для заявки`() {
+        fun wants(host: String, type: ProxyType = ProxyType.HTTP) =
+            UserSettings(preferMobile = true, proxyType = type, httpProxy = ProxySettings(ProxyType.HTTP, host, 8080)).wantsMobile
+        for (host in listOf("192.168.1.5", "127.0.0.1", "localhost", "::1")) assertFalse(host, wants(host))
+        assertTrue(wants("proxy.example.com"))
+        assertTrue("вимкнений проксі ні на що не впливає", wants("192.168.1.5", ProxyType.NONE))
+        assertFalse(UserSettings().wantsMobile)
+    }
+
+    @Test
     fun `зовнішні адреси й сам телефон — ні`() {
         for (host in listOf("", " ", "localhost", "127.0.0.1", "::1", "8.8.8.8", "172.32.0.1", "100.128.0.1", "192.169.1.1", "proxy.example.com", "fast.example.net", "2001:db8::1")) {
             assertFalse(host, isLocalHost(host))

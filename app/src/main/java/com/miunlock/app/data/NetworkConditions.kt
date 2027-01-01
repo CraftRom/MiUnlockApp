@@ -9,6 +9,7 @@ import android.net.wifi.WifiInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.telephony.TelephonyManager
 import com.miunlock.app.domain.NetworkConditions
 import com.miunlock.app.domain.PowerState
 import com.miunlock.app.domain.ProxySettings
@@ -18,6 +19,35 @@ import com.miunlock.app.domain.isLocalHost
 /** Слабший сигнал Wi-Fi губить пакети. */
 private const val WEAK_WIFI_DBM = -72
 private const val BAND_24_END_MHZ = 2_500
+
+/**
+ * @param mobile заявка йде через мобільний інтернет: вади Wi-Fi їй байдужі. VPN і приватний DNS — ні,
+ * вони діють на весь телефон.
+ */
+fun readNetwork(context: Context, proxy: ProxySettings, mobile: Boolean): NetworkConditions {
+    val usual = readNetwork(context, proxy)
+    if (!mobile || (!usual.offline && usual.transport == Transport.CELLULAR)) return usual
+    if (!isMobileReady(context)) return usual.copy(mobileMissing = true)
+    return usual.copy(
+        transport = Transport.CELLULAR,
+        mobileByChoice = true,
+        offline = false,
+        captive = false,
+        unverified = false,
+        weakSignal = false,
+        slowBand = false,
+    )
+}
+
+/** Є SIM і ввімкнено мобільний інтернет. Чого система не каже, те перешкодою не вважаємо. */
+private fun isMobileReady(context: Context): Boolean {
+    val phone = context.getSystemService(TelephonyManager::class.java) ?: return false
+    return phone.simState == TelephonyManager.SIM_STATE_READY && try {
+        phone.isDataEnabled
+    } catch (_: SecurityException) {
+        true
+    }
+}
 
 fun readNetwork(context: Context, proxy: ProxySettings): NetworkConditions {
     val manager = context.getSystemService(ConnectivityManager::class.java)

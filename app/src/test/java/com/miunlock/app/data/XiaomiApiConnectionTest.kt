@@ -2,6 +2,7 @@ package com.miunlock.app.data
 
 import com.miunlock.app.domain.Credentials
 import com.miunlock.app.domain.ProxySettings
+import com.miunlock.app.domain.ProxyType
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -60,6 +61,34 @@ class XiaomiApiConnectionTest {
         val series = api.roundTrips(ProxySettings(), samples = 3, timeoutMs = 400)
         assertEquals(1, series.lost)
         assertEquals(3, series.samplesMs.size)
+    }
+
+    @Test
+    fun `основне з’єднання йде обраною мережею, запасне — звичайною`() = runBlocking {
+        repeat(4) { server.enqueue(MockResponse()) }
+        val mobile = FakeRoute()
+        var route: Route? = mobile
+        val routed = XiaomiApi(server.url("").toString().trimEnd('/')) { route }
+        assertTrue(routed.warmUp())
+        assertEquals(1, mobile.opened.get())
+        assertTrue(routed.warmUp(lane = XiaomiApi.BACKUP_LANE))
+        assertEquals("запасне не має залежати від мобільної", 1, mobile.opened.get())
+        route = null
+        assertTrue(routed.warmUp())
+        assertEquals("мережу повернуто без нового клієнта", 1, mobile.opened.get())
+        mobile.alive = false
+        route = mobile
+        assertFalse(routed.warmUp(timeoutMs = 300))
+    }
+
+    @Test
+    fun `до проксі вдома мобільною мережею не ходимо`() {
+        val routed = XiaomiApi(route = { FakeRoute() })
+        assertTrue(routed.usesMobile(ProxySettings()))
+        assertTrue(routed.usesMobile(ProxySettings(ProxyType.HTTP, "proxy.example.com", 8080)))
+        for (host in listOf("192.168.1.5", "127.0.0.1", "localhost")) {
+            assertFalse(host, routed.usesMobile(ProxySettings(ProxyType.HTTP, host, 8080)))
+        }
     }
 
     @Test

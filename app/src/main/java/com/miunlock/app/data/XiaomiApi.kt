@@ -6,9 +6,11 @@ import com.miunlock.app.domain.FollowUp
 import com.miunlock.app.domain.ProxySettings
 import com.miunlock.app.domain.StateResult
 import com.miunlock.app.domain.SubmitTiming
+import com.miunlock.app.domain.isNearbyHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Call
+import okhttp3.Dns
 import okhttp3.EventListener
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Credentials as OkHttpCredentials
@@ -23,7 +25,8 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
-class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
+/** @param route мережа для основного з’єднання; null — звичайна для телефона. */
+class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com", private val route: () -> Route? = { null }) {
     private val stateUrl = "$baseUrl/bbs/api/global/user/bl-switch/state"
     /** Порожня відповідь без сесії та бази: її час — це майже чистий шлях мережею. */
     private val pingUrl = "$baseUrl/"
@@ -112,7 +115,14 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
 
     /** Мережу змінено: старі з’єднання мертві, і чекати на їхній тайм-аут не можна. */
     @Synchronized
-    fun dropConnections() = cachedClients.values.forEach { (_, client) -> client.connectionPool.evictAll() }
+    fun dropConnections(lane: Int? = null) = cachedClients.forEach { (key, cached) ->
+        if (lane == null || lane == key) cached.second.connectionPool.evictAll()
+    }
+
+    /** Чи йдуть запити через мобільну мережу замість звичайної. */
+    fun usesMobile(proxy: ProxySettings): Boolean = routeFor(proxy) != null
+
+    private fun routeFor(proxy: ProxySettings): Route? = route().takeUnless { proxy.isEnabled && isNearbyHost(proxy.host) }
 
     /**
      * RTT ділиться навпіл, щоб дізнатися шлях до сервера. Час обробки в ньому
@@ -189,23 +199,36 @@ class XiaomiApi(baseUrl: String = "https://sgp-api.buy.mi.com") {
      * пул соединений — и прогрев ничего бы не давал.
      *
      * [lane] — окреме з’єднання: HTTP/2 зводить усі запити клієнта в одне, і
-     * якщо воно завмре, запасна заявка застрягла б разом з основною.
+     * якщо воно завмре, запасна заявка застрягла б разом з основною. Запасне завжди
+     * у звичайній мережі телефона: якщо підведе мобільна, друга заявка піде через Wi-Fi.
      */
-    private val cachedClients = HashMap<Int, Pair<ProxySettings, OkHttpClient>>()
+    private val cachedClients = HashMap<Int, Pair<ClientKey, OkHttpClient>>()
+
+    private data class ClientKey(val proxy: ProxySettings, val route: Route?)
 
     @Synchronized
     private fun client(proxy: ProxySettings, lane: Int = MAIN_LANE): OkHttpClient {
-        cachedClients[lane]?.let { (key, client) -> if (key == proxy) return client }
-        return buildClient(proxy).also { cachedClients[lane] = proxy to it }
+        val key = ClientKey(proxy, if (lane == MAIN_LANE) routeFor(proxy) else null)
+        cachedClients[lane]?.let { (known, client) ->
+            if (known == key) return client
+            client.connectionPool.evictAll()
+        }
+        return buildClient(key).also { cachedClients[lane] = key to it }
     }
 
-    private fun buildClient(proxy: ProxySettings): OkHttpClient {
+    private fun buildClient(key: ClientKey): OkHttpClient {
+        val proxy = key.proxy
         val builder = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .eventListener(SENT_COUNTER)
+        key.route?.let { route ->
+            builder.socketFactory(route.sockets).dns(object : Dns {
+                override fun lookup(hostname: String) = route.resolve(hostname)
+            })
+        }
         if (!proxy.isEnabled) {
             return builder.build()
         }
